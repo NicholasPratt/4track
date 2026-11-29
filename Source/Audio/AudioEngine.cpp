@@ -137,6 +137,11 @@ AudioEngine::AudioEngine(std::unique_ptr<te::UIBehaviour> ui)
     : engine("8track", ui != nullptr ? std::move(ui) : std::make_unique<HeadlessBehaviour>(),
              std::make_unique<EngineBehaviour>())
 {
+    // Tracktion spreads the mix over worker threads. Joining them to the audio device's
+    // workgroup tells macOS they serve the audio deadline, so it runs them on the
+    // performance cores at full speed, not on efficiency cores, where a song with many
+    // plugins misses deadlines and crackles. Set before any Edit plays.
+    te::EditPlaybackContext::enableAudioWorkgroup(true);
     engine.getPluginManager().createBuiltInType<MidiOutPlugin>();   // before any Edit is loaded
     engine.getPluginManager().createBuiltInType<MainOutputGate>();
     EffectPlugin::registerTypes(engine.getPluginManager());
@@ -337,6 +342,8 @@ void AudioEngine::attachEdit(te::Edit* newEdit, bool freshEdit)
     attachMeters();
     pullAll();
     connectMidiOutPlugins();
+    for (int t = 0; t < kNumTracks; ++t)
+        adoptAutomation(t);
     if (freshEdit)
     {
         for (int t = 0; t < kNumTracks; ++t)

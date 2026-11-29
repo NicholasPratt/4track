@@ -2,6 +2,7 @@
 
 #include "TimelineView.h"
 #include "../Project/Project.h"
+#include "../Audio/AutomationLanes.h"
 #include <map>
 #include <optional>
 #include <set>
@@ -25,9 +26,12 @@
       drop audio files        import them at the drop point
       double-click            on a MIDI clip: edit its notes; on an empty MIDI lane: add a one-bar clip
 
-    A track showing automation (chosen with the A button in its header) draws the curve over
-    its clips, and the mouse edits the curve instead: click to add a point, drag a point to
-    move it, double-click a point to delete it, right-click to clear or go back to the clips.
+    Automation lanes (the A button in a track's header opens them) are rows under the
+    track's clips, one control each. A knob's lane is a curve with the knob's taper: click
+    to add a point, drag to move it, double-click to delete it. A control with states (a
+    filter type, a switch) is a row of named blocks that only ever holds one state: click a
+    block to choose its state (for the whole block, or from where you clicked), drag a
+    change to move it, double-click a change to remove it. Right-click a lane to clear it.
 
     During a drag the edit is applied to a preview copy of the arrangement. It's
     committed as one undo step on mouse-up.
@@ -39,10 +43,15 @@ class TrackLanes : public juce::Component,
 public:
     TrackLanes(AudioEngine&, Project&, TimelineView&);
 
-    static constexpr int kTrackHeight = 84;
+    static constexpr int kTrackHeight = 84;   // the clips; open automation lanes add rows below
     int scrollY = 0;
-    int getContentHeight() const { return kTrackHeight * kNumTracks; }
-    int trackAtY(float y) const { return juce::jlimit(0, kNumTracks - 1, (int) std::floor((y + (float) scrollY) / kTrackHeight)); }
+    int getContentHeight() const;
+    /** A track's top and height in the content (not scrolled), including open lanes. */
+    int trackTop(int track) const;
+    int trackHeight(int track) const;
+    int trackAtY(float y) const;
+    /** The automation lane under a point (in this component), or -1 for the clips. */
+    int laneAtY(int track, float y) const;
 
     const std::set<juce::int64>& getSelection() const { return selection; }
     void selectAll();
@@ -105,16 +114,25 @@ private:
     void paintLiveTakes(juce::Graphics&);
     void paintNotes(juce::Graphics&, const Clip&, juce::Rectangle<float> area, juce::Colour);
 
-    // Automation
-    te::AutomatableParameter* automationFor(int track) const;
-    juce::Rectangle<float> automationArea(int track) const;
-    float yForValue(const te::AutomatableParameter&, float value, int track) const;
-    float valueAtY(const te::AutomatableParameter&, float y, int track) const;
-    int automationPointAt(const te::AutomatableParameter&, int track, juce::Point<float>) const;
-    void paintAutomation(juce::Graphics&, int track, te::AutomatableParameter&);
-    void automationMouseDown(const juce::MouseEvent&, int track, te::AutomatableParameter&);
-    void showAutomationMenu(int track, te::AutomatableParameter&);
-    struct AutomationDrag { int track = -1, index = -1; te::AutomatableParameter::Ptr param; } autoDrag;
+    // Automation lanes
+    juce::Rectangle<float> laneRow(int track, int lane) const;    // the whole row
+    juce::Rectangle<float> laneArea(int track, int lane) const;   // where the curve is drawn
+    float yForValue(const Automation::Shape&, float value, juce::Rectangle<float> area) const;
+    float valueAtY(const Automation::Shape&, float y, juce::Rectangle<float> area) const;
+    int automationPointAt(const te::AutomatableParameter&, const Automation::Shape&, juce::Rectangle<float>, juce::Point<float>) const;
+    /** The block boundary (a block index > 0) within a few pixels of x, or -1. */
+    int boundaryAt(const te::AutomatableParameter&, float x) const;
+    void paintLane(juce::Graphics&, int track, int lane);
+    void paintCurve(juce::Graphics&, te::AutomatableParameter&, const Automation::Shape&, juce::Rectangle<float>);
+    void paintBlocks(juce::Graphics&, te::AutomatableParameter&, const Automation::Shape&, juce::Rectangle<float>);
+    void laneMouseDown(const juce::MouseEvent&, int track, int lane);
+    void showStateMenu(int track, int lane, te::AutomatableParameter&, double time);
+    void showLaneMenu(int track, int lane);
+    struct AutomationDrag
+    {
+        int track = -1, lane = -1, index = -1, boundary = -1;   // a curve point, or a block boundary
+        te::AutomatableParameter::Ptr param;
+    } autoDrag;
     te::SmartThumbnail& thumbnailFor(const juce::File&);
 
     AudioEngine& engine;

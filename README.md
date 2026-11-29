@@ -23,7 +23,7 @@ An 8-track recorder with clip-based, non-destructive editing, built with C++ and
 - **Keep what I just played.** Select and arm an audio or MIDI track. When its input has buffered a performance, the command appears beneath the project name and is enabled in the Transport menu. It recovers recent input onto that track and can be undone.
 - **MIDI devices.** **File > MIDI Settings...** lists the MIDI inputs (on/off, with a light that flashes on incoming notes) and outputs (on/off, MIDI clock, MMC, MIDI timecode, and a delay in ms to line a device up with the audio). Devices show up as they're plugged in. Each MIDI track's instrument button picks its **MIDI input** (all inputs or one device), **channel** (any, or 1-16), and **MIDI output**: send the track's notes to a hardware synth instead of the instrument, or as well as it (**Instrument Plays Too**). Routing is saved with the project.
 - **MIDI assign.** Every plugin window has a **MIDI Learn** strip at the top. Click it, touch a control in the plugin, then move a knob or fader on your MIDI controller: that controller now moves the control. Learn stays on for the next one until you click it off. The **MIDI** button lists the plugin's assignments; click one to remove it. A controller moves one parameter, assignments are saved with the project, and each change is an undo step.
-- **Automation.** Click a track's **A** button and pick volume, pan, either bus send level, EQ, or a parameter of the track's instrument or plugins. Its curve is drawn over the track's clips; click to add a point, drag to move it (snaps to the grid; hold Cmd for free), double-click to delete, right-click to clear or show the clips again. Faders and knobs follow the automation during playback, and the export includes it.
+- **Automation lanes.** Each track has four lanes under its clips; its **A** button shows or hides them. Click a lane's name to choose what it controls: volume, pan, the bus sends, EQ, or any control of the track's instrument and plugins. Or right-click a control in one of 8track's effect windows and choose **Add to Track Automation > Lane 1-4**. Putting a control on a lane that already has drawn automation asks first, because the old curve is deleted (Undo brings it back), so everything automated is always on a lane. A knob's lane is a curve with the knob's own taper and units (a cutoff lane runs 20 Hz to 20 kHz like the knob): click to add a point, drag to move it (snaps to the grid, and to the knob's steps; hold Cmd for free time), double-click to delete it. A control with states, like a filter type, a delay division or an on/off switch, has a lane of named blocks instead, and it only ever holds one of its states: click a block to choose its state (for the whole block, or from where you clicked), drag a change to move it, and double-click a change to remove it. A lane dims when its control does nothing with the effect's current settings. Right-click a lane to clear it, choose another control, empty it or hide the lanes. Faders and knobs follow the automation during playback, and the export includes it. Songs from before lanes put their automation on lanes when opened.
 - **Plugins (VST3 and AU).** Each track, stereo bus, and Main has four pre-fader insert slots. Click **+** to add a plugin, click its slot to open the editor, click the power button at the slot's right to bypass it (it dims) or turn it back on, or right-click to bypass or remove it. **File > Plugins...** scans in a separate process.
 - **8track's own effects.** The **+** menu lists them above the plugins: **Gate** (choose a **Key Source** to let another track or bus open it, e.g. a drum track rhythmically gating a pad), **Compressor** (its **Key Source** can be any other track or a bus, so a kick can duck a bass, even a muted one), **Limiter** (with true-peak detection, for Main), **Drive** (overdrive, distortion, fuzz and tube, with four filter-modelled cabinets, nine Nave cabinet IRs, or a user impulse response WAV), **Delay**, **Chorus** (CE-2, Juno I, II and I+II, and Dimension 1-4 styles), **Doubler** (double-tracks a voice with 1, 2 or 4 late, detuned copies that drift in time like a second take, spread across the stereo field, with low and high cut to sit them behind the lead), **Reverb** (room, hall, plate, chamber, cathedral and ambience spaces with pre-delay, size, decay, diffusion, tone, modulation and width, plus **Shimmer**, which pitches the tail up or down an interval as it repeats), **Auto Pan**, **Filter** and **Pitch Shifter**. Their windows dim controls the current settings don't use. Imported impulse responses and samples are copied into the project.
 - **8track's own instruments.** A MIDI track's instrument menu lists them above the plugins: **Analog Synth** (a Juno-style polysynth with saw, pulse/PWM, sub and noise, the high-pass switch, resonant filter, envelope, LFO and chorus, which in **Mono** plays SH-101-style leads and basses with glide), **Drum Sampler** (16 pads played from C2 up (MIDI notes 48–63). A new Drum Sampler loads Acoustic. Choose Electronic / Dance or Empty Kit from the kit menu, or drop your own sounds on individual pads. Each pad has live Pitch and independent Bus 1 and Bus 2 sends. Pad sends follow pad level and pan and tap the sampler before the track inserts and fader) and **Sampler** (plays one sound up the keyboard: load a file, or pick an input and press **Record**; **Find Root** hears the note it was played at). On a MIDI track the **+** menu also offers the **Arpeggiator** (up, down, up/down, random, as played or chords, in time with the song, with octaves, gate, swing and latch), which goes ahead of the instrument.
@@ -70,11 +70,16 @@ git -C tracktion_engine submodule update --init modules/juce
 git -C tracktion_engine apply ../patches/tracktion_engine.patch
 git -C tracktion_engine/modules/juce apply ../../../patches/juce.patch
 # With Homebrew LLVM on an Intel Mac (use /opt/homebrew/opt/llvm on Apple silicon):
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug \
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_C_COMPILER=/usr/local/opt/llvm/bin/clang -DCMAKE_CXX_COMPILER=/usr/local/opt/llvm/bin/clang++
-cmake --build build
-open build/8Track_artefacts/Debug/8track.app
+cmake --build build-release --target 8Track
+open build-release/8Track_artefacts/Release/8track.app
 ```
+
+Play and record with a **Release** build. A Debug build runs the audio code without the
+optimiser, many times slower, so a song with a few plugins can crackle. Use a Debug build
+(`-B build -DCMAKE_BUILD_TYPE=Debug`) for debugging and the tests. A build that doesn't say
+which kind it is is Release.
 
 Install LAME before configuring CMake to enable MP3 export (`brew install lame` on macOS). CMake looks for the LAME headers and library. WAV export is also available in builds without LAME.
 
@@ -82,6 +87,14 @@ Tests (the arrangement model, and the project and mixer against a real Tracktion
 
 ```bash
 cmake --build build --target 8TrackTests && ./build/8TrackTests_artefacts/Debug/8TrackTests
+```
+
+How much CPU each of 8track's effects and instruments takes, at its default settings and its
+heaviest factory preset (build the tests in Release for this):
+
+```bash
+cmake --build build-release --target 8TrackTests
+EIGHTTRACK_BENCH=1 ./build-release/8TrackTests_artefacts/Release/8TrackTests
 ```
 
 ## Source layout

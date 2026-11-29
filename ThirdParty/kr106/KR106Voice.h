@@ -972,6 +972,12 @@ public:
 
   bool GetBusy() const { return mADSR.GetBusy(); }
 
+  // 8track: a voice whose note has ended and whose VCA has closed (below about -100 dB)
+  // makes no sound, so the DSP may skip it. Skipping pauses the whole voice, so its DCO,
+  // VCF and DC blockers pick up exactly where they stopped, and Trigger resets the DCO and
+  // VCA anyway.
+  bool IsSilent() const { return !GetBusy() && mVcaSlew < 1.0e-4f; }
+
   void SetUnisonPitch(double pitch) { mPitch = pitch; }
 
   void Trigger(double level, bool isRetrigger)

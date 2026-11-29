@@ -144,6 +144,24 @@ public:
     std::vector<AutomationTarget> getAutomationTargets(int track) const;
     te::AutomatableParameter* findAutomationTarget(int track, const juce::String& key) const;
 
+    // Automation lanes: rows under each track's clips, each showing one target's curve.
+    // They're kept on the track in the Edit, so they save and undo with the song.
+    static constexpr int kAutomationLanes = 4;
+    juce::String getLaneKey(int track, int lane) const;
+    /** The lane's target; nullptr when the lane is empty or its plugin has been removed. */
+    te::AutomatableParameter* getLaneTarget(int track, int lane) const;
+    /** The lane showing this target, or -1. */
+    int findLane(int track, const juce::String& key) const;
+    /** Puts a target on a lane (an empty key empties it), as one undo step. A target already
+        on another lane moves here. The target it replaces loses its automation, unless it
+        is the same one: a lane always shows everything that's automated. */
+    void setLane(int track, int lane, const juce::String& key);
+    bool areLanesOpen(int track) const;
+    void setLanesOpen(int track, bool open);
+    /** Puts automated targets that aren't on a lane onto free lanes (songs from before lanes),
+        and opens the lanes of any track that has automation. */
+    void adoptAutomation(int track);
+
     /** Names of the enabled MIDI inputs. */
     juce::StringArray getMidiInputNames() const;
 

@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.22)
 
 project(8Track VERSION 0.7.0)
 
+# Audio code needs the optimiser: a Debug build runs the DSP many times slower. Builds made
+# without saying which kind are Release; use -DCMAKE_BUILD_TYPE=Debug to debug.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)   # Tracktion Engine requires C++20
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -134,6 +140,7 @@ target_sources(8TrackTests PRIVATE
     Source/Audio/Effects.cpp
     Source/Audio/EffectTypes.cpp
     Source/Audio/Presets.cpp
+    Source/Audio/AutomationLanes.cpp
     Source/Audio/FactoryPresets.cpp
     Source/Audio/Dynamics.cpp
     Source/Audio/EqDeEsser.cpp
@@ -154,6 +161,7 @@ target_sources(8TrackTests PRIVATE
     Source/Project/Project.cpp
     Source/UI/DrumSequencer.cpp
     Source/UI/EffectEditor.cpp
+    Source/UI/AutomationMenus.cpp
     Source/UI/EqEditor.cpp
     Source/UI/PianoRoll.cpp
     Source/UI/Ruler.cpp

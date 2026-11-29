@@ -7,7 +7,12 @@ public:
     const juce::String getApplicationName() override { return JUCE_APPLICATION_NAME_STRING; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
     // Plugin scanning runs 8track again as a helper process, which must be allowed to start.
-    bool moreThanOneInstanceAllowed() override { return getCommandLineParameters().contains("PluginScan"); }
+    bool moreThanOneInstanceAllowed() override
+    {
+        // The plugin scanner, and debug snapshots (so they can run beside an open 8track).
+        const auto args = getCommandLineParameters();
+        return args.contains("PluginScan") || args.contains("--snapshot");
+    }
 
     void initialise(const juce::String& commandLine) override
     {

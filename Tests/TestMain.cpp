@@ -1,5 +1,6 @@
 #include "../Source/UI/PianoRoll.h"
 #include "../Source/Audio/Presets.h"
+#include "../Source/Audio/AutomationLanes.h"
 #include "../Source/Audio/TunerCapture.h"
 #include "../Source/Audio/Mp3Encoder.h"
 #include "../Source/UI/LyricRows.h"
@@ -4063,7 +4064,7 @@ public:
                 expect(a != nullptr, error);
                 auto& list = engine.getAudioTrack(7)->pluginList;
                 expect(list.indexOf(a) == 0, "first in the chain, so the instrument hears it");
-                edit.getUndoManager().undo();
+                project.getEdit().getUndoManager().undo();
                 expect(list.indexOf(a) < 0, "and it undoes");
                 engine.setTrackMidi(7, false);
             }
@@ -4359,11 +4360,11 @@ public:
                 expect(Presets::apply(*filter, *saved, err), err);
                 expectWithinAbsoluteError(filter->cutoff->getCurrentValue(), 500.0f, 0.5f, "loading it brings the cutoff back");
                 expectEquals(juce::roundToInt(filter->mode->getCurrentValue()), (int) EffectSvf::Notch);
-                expectEquals(edit.getUndoManager().getUndoDescription(), juce::String("Load preset My Notch"));
-                edit.getUndoManager().undo();   // the knob follows the stored value on the message loop
+                expectEquals(project.getEdit().getUndoManager().getUndoDescription(), juce::String("Load preset My Notch"));
+                project.getEdit().getUndoManager().undo();   // the knob follows the stored value on the message loop
                 expectWithinAbsoluteError((float) filter->state["cutoff"], 1000.0f, 0.5f, "loading is one undo step");
                 expectEquals(filter->getPresetName(), juce::String("Default"), "and undo puts the name back");
-                edit.getUndoManager().redo();
+                project.getEdit().getUndoManager().redo();
 
                 const auto renamed = Presets::rename(*filter, *saved, "Deep Notch", err);
                 expect(renamed.has_value() && renamed->file.existsAsFile() && !saved->file.exists(), err);
@@ -4415,6 +4416,85 @@ public:
 
                 Presets::remove(*d.effect, *kit);
                 Presets::setRootFolder({});
+            }
+
+            beginTest("Automation lanes: four per track, assign, move, replace, undo, and older songs adopt");
+            {
+                juce::String err;
+                auto* plugin = engine.addEffect(1, FilterEffect::xmlTypeName, err);
+                auto* filter = dynamic_cast<FilterEffect*>(plugin);
+                expect(filter != nullptr, err);
+                auto keyOf = [&](te::AutomatableParameter* p)
+                {
+                    for (auto& t : engine.getAutomationTargets(1))
+                        if (t.param == p)
+                            return t.key;
+                    return juce::String();
+                };
+                const auto cutoffKey = keyOf(filter->cutoff), modeKey = keyOf(filter->mode);
+                expect(cutoffKey.isNotEmpty() && modeKey.isNotEmpty());
+                for (int lane = 0; lane < AudioEngine::kAutomationLanes; ++lane)
+                    expect(engine.getLaneTarget(1, lane) == nullptr, "lanes start empty");
+
+                engine.setLane(1, 0, cutoffKey);
+                expect(engine.getLaneTarget(1, 0) == filter->cutoff && engine.findLane(1, cutoffKey) == 0);
+                engine.setLane(1, 2, cutoffKey);
+                expect(engine.findLane(1, cutoffKey) == 2 && engine.getLaneKey(1, 0).isEmpty(), "a target on another lane moves");
+
+                auto& um = project.getEdit().getUndoManager();
+                filter->cutoff->getCurve().addPoint(te::TimePosition(), 500.0f, 0.0f, &um);
+                filter->cutoff->getCurve().addPoint(te::TimePosition::fromSeconds(2.0), 4000.0f, 0.0f, &um);
+                engine.setLane(1, 2, modeKey);
+                expect(engine.getLaneTarget(1, 2) == filter->mode, "replaced");
+                expect(!filter->cutoff->hasAutomationPoints(), "the replaced control's automation goes with it");
+                um.undo();
+                expect(engine.getLaneTarget(1, 2) == filter->cutoff && filter->cutoff->getCurve().getNumPoints() == 2,
+                       "undo brings the lane and its curve back");
+
+                // State lanes hold one state at a time: a change is a jump, not a slide.
+                const auto shape = Automation::shapeOf(*filter->mode);
+                expect(shape.states && shape.stateNames.size() == 4 && shape.stateNames[3] == "Notch", "the filter type is four named states");
+                expect(Automation::shapeOf(*filter->lfoSync).toggle, "a switch is a toggle");
+                expect(!Automation::shapeOf(*filter->cutoff).states, "a knob is a curve");
+                const auto cutoffShape = Automation::shapeOf(*filter->cutoff);
+                expectWithinAbsoluteError(cutoffShape.proportionOf(632.0f), 0.5f, 0.01f, "the curve follows the knob's taper");
+
+                Automation::writeBlocks(*filter->mode, { { 0.0, 0.0f }, { 1.0, 3.0f }, { 2.0, 1.0f } }, &um);
+                auto& curve = filter->mode->getCurve();
+                for (double t = 0.0; t < 3.0; t += 0.01)
+                {
+                    const float v = curve.getValueAt(te::TimePosition::fromSeconds(t), 0.0f);
+                    expectWithinAbsoluteError(v, (float) juce::roundToInt(v), 1.0e-5f, "always exactly a state, at " + juce::String(t));
+                }
+                expectEquals(curve.getValueAt(te::TimePosition::fromSeconds(0.999), 0.0f), 0.0f, "Low Pass up to the change");
+                expectEquals(curve.getValueAt(te::TimePosition::fromSeconds(1.001), 0.0f), 3.0f, "Notch from it");
+                expectEquals(curve.getValueAt(te::TimePosition::fromSeconds(2.5), 0.0f), 1.0f, "then High Pass");
+                {
+                    te::AutomationIterator playback(*filter->mode);
+                    playback.setPosition(te::EditPosition(te::TimePosition::fromSeconds(1.5)));
+                    expectEquals(playback.getCurrentValue(), 3.0f, "playback reads the same state");
+                }
+
+                Automation::setStateFrom(*filter->mode, 1.5, 2.0f, &um);
+                auto b = Automation::blocks(*filter->mode);
+                expect(b.size() == 4 && std::abs(b[2].start - 1.5) < 1.0e-6 && b[2].value == 2.0f && b[3].value == 1.0f,
+                       "setting a state from the middle of a block splits it");
+                Automation::setStateFrom(*filter->mode, 1.5, 3.0f, &um);
+                expectEquals((int) Automation::blocks(*filter->mode).size(), 3, "and the same state merges back");
+                Automation::moveBoundary(*filter->mode, 1, 0.5, &um);
+                expectWithinAbsoluteError(Automation::blocks(*filter->mode)[1].start, 0.5, 1.0e-6, "a change can be moved");
+                Automation::moveBoundary(*filter->mode, 1, 9.0, &um);
+                expect(Automation::blocks(*filter->mode)[1].start < 2.0, "but not past the next one");
+
+                // A song from before lanes: automation on no lane gets one.
+                engine.setLane(1, 2, {});
+                filter->resonance->getCurve().addPoint(te::TimePosition(), 0.5f, 0.0f, &um);
+                const auto resonanceKey = keyOf(filter->resonance);
+                engine.setLanesOpen(1, false);
+                engine.adoptAutomation(1);
+                expect(engine.findLane(1, resonanceKey) >= 0 && engine.findLane(1, modeKey) >= 0, "automated controls get lanes");
+                expect(engine.areLanesOpen(1), "and the lanes open to show them");
+                engine.removeInsert(*plugin);
             }
 
             beginTest("Sidechain in the real mix: a muted key track ducks another track");
@@ -4539,6 +4619,93 @@ static MidiTrackTests midiTrackTests;
 static AutomationTests automationTests;
 static EffectTests effectTests;
 
+/** How much of one core each of 8track's effects and instruments takes, at its default settings
+    and at its heaviest factory preset. Not part of the normal run: EIGHTTRACK_BENCH=1 runs it
+    (in a Release build, for numbers that mean anything). */
+class BenchmarkTests : public juce::UnitTest
+{
+public:
+    BenchmarkTests() : juce::UnitTest("Benchmark", "8track-bench") {}
+
+    static constexpr double kRate = 48000.0;
+    static constexpr int kBlock = 256;
+    static constexpr double kSeconds = 4.0;
+
+    /** Percent of one core to process kSeconds of stereo audio (noise, or a held chord). */
+    static double measure(te::Plugin& p, bool instrument)
+    {
+        juce::AudioBuffer<float> b(2, kBlock);
+        juce::Random random(1);
+        te::MidiMessageArray midi;
+        const int blocks = (int) (kSeconds * kRate / kBlock);
+        double busy = 0.0;
+        for (int k = 0; k < blocks; ++k)
+        {
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < kBlock; ++i)
+                    b.setSample(ch, i, instrument ? 0.0f : (random.nextFloat() * 2.0f - 1.0f) * 0.3f);
+            midi.clear();
+            if (instrument && k % 94 == 0)   // a four-note chord about every half second
+                for (int note : { 48, 55, 60, 64 })
+                {
+                    midi.addMidiMessage(juce::MidiMessage::noteOff(1, note), 0.0, {});
+                    midi.addMidiMessage(juce::MidiMessage::noteOn(1, note, (juce::uint8) 100), 0.0, {});
+                }
+            const te::TimeRange range(te::TimePosition::fromSeconds(k * kBlock / kRate), te::TimeDuration::fromSeconds(kBlock / kRate));
+            te::PluginRenderContext fc(&b, 0, kBlock, &midi, 0.0, range, true, false, false, false);
+            const auto start = juce::Time::getHighResolutionTicks();
+            p.applyToBuffer(fc);
+            busy += juce::Time::highResolutionTicksToSeconds(juce::Time::getHighResolutionTicks() - start);
+        }
+        return 100.0 * busy / kSeconds;
+    }
+
+    void runTest() override
+    {
+        beginTest("CPU per effect");
+        AudioEngine engine;
+        Project project(engine);
+        auto& edit = project.getEdit();
+        std::cout << "\n  effect               default   heaviest preset\n";
+        double total = 0.0;
+        for (auto& type : EffectPlugin::getTypes())
+        {
+            if (auto* only = std::getenv("EIGHTTRACK_BENCH_ONLY"); only != nullptr && type.name != only)
+                continue;   // EIGHTTRACK_BENCH_ONLY="Analog Synth": just that one
+            auto plugin = edit.getPluginCache().createNewPlugin(type.xmlType, {});
+            auto* effect = dynamic_cast<EffectPlugin*>(plugin.get());
+            if (effect == nullptr)
+                continue;
+            plugin->baseClassInitialise({ te::TimePosition(), kRate, kBlock });
+            const bool instrument = type.kind != EffectPlugin::Kind::Effect;
+            measure(*plugin, instrument);   // warm up: caches, first-use setup
+            const double base = measure(*plugin, instrument);
+            double worst = base;
+            juce::String worstName = "Default";
+            for (auto& info : Presets::list(*effect))
+            {
+                if (!info.factory)
+                    continue;
+                juce::String error;
+                Presets::apply(*effect, info, error);
+                const double cost = measure(*plugin, instrument);
+                if (cost > worst)
+                {
+                    worst = cost;
+                    worstName = info.name;
+                }
+            }
+            plugin->baseClassDeinitialise();
+            total += worst;
+            std::printf("  %-18s %6.2f%%   %6.2f%%  (%s)\n", type.name.toRawUTF8(), base, worst, worstName.toRawUTF8());
+        }
+        std::printf("  all at their heaviest: %.1f%% of one core\n", total);
+        expect(total > 0.0);
+    }
+};
+
+static BenchmarkTests benchmarkTests;
+
 int main()
 {
     std::setvbuf(stdout, nullptr, _IONBF, 0);   // keep every line if a test crashes
@@ -4550,7 +4717,7 @@ int main()
     juce::ScopedJuceInitialiser_GUI juceInit;   // Tracktion needs the message manager and GUI basics
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure(false);
-    runner.runTestsInCategory("8track");
+    runner.runTestsInCategory(std::getenv("EIGHTTRACK_BENCH") != nullptr ? "8track-bench" : "8track");
 
     int failures = 0;
     for (int i = 0; i < runner.getNumResults(); ++i)

@@ -102,22 +102,33 @@ namespace Cloudseed
 			float totalGain = 3.0 / std::sqrtf(1 + count);
 			totalGain *= (1 + decay * 2);
 
+			// 8track: each tap's delay and gain are the same for the whole block, so work
+			// them out once here rather than for every tap of every sample (an expf each:
+			// millions a second with many taps).
+			int tapDelay[MaxTaps];
+			float tapGain[MaxTaps];
+			for (int j = 0; j < count; j++)
+			{
+				float offset = tapPosition[j] * lengthScaler;
+				float decayEffective = std::expf(-offset / lengthSamples * 3.3) * decay + (1-decay);
+				tapDelay[j] = (int)offset;
+				tapGain[j] = tapGains[j] * decayEffective * totalGain;
+			}
+
 			for (int i = 0; i < bufSize; i++)
 			{
 				delayBuffer[writeIdx] = input[i];
-				output[i] = 0;
+				float sum = 0;
 
 				for (int j = 0; j < count; j++)
 				{
-					float offset = tapPosition[j] * lengthScaler;
-					float decayEffective = std::expf(-offset / lengthSamples * 3.3) * decay + (1-decay);
-					int readIdx = writeIdx - (int)offset;
+					int readIdx = writeIdx - tapDelay[j];
 					if (readIdx < 0) readIdx += DelayBufferSize;
-
-					output[i] += delayBuffer[readIdx] * tapGains[j] * decayEffective * totalGain;
+					sum += delayBuffer[readIdx] * tapGain[j];
 				}
+				output[i] = sum;
 
-				writeIdx = (writeIdx + 1) % DelayBufferSize;
+				if (++writeIdx >= DelayBufferSize) writeIdx = 0;
 			}
 		}
 

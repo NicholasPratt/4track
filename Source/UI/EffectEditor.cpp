@@ -2,9 +2,35 @@
 #include "SamplerEditors.h"
 #include "EqEditor.h"
 #include "Theme.h"
+#include "AutomationMenus.h"
 
 namespace
 {
+AudioEngine* menuEngine = nullptr;   // for the right-click menu's automation lanes
+Project* menuProject = nullptr;
+
+/** A slider, menu or button whose right-click opens the automation menu instead. */
+template <typename Base>
+struct RightClickable : Base
+{
+    std::function<void()> onRightClick;
+    bool right = false;
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        right = e.mods.isPopupMenu();
+        if (!right)
+            Base::mouseDown(e);
+        else if (onRightClick)
+            onRightClick();
+    }
+    void mouseDrag(const juce::MouseEvent& e) override { if (!right) Base::mouseDrag(e); }
+    void mouseUp(const juce::MouseEvent& e) override
+    {
+        if (!std::exchange(right, false))
+            Base::mouseUp(e);
+    }
+};
+
 /** One control: a knob, a menu or a switch, with its name and value. */
 class ControlView : public EffectControls::Item
 {
@@ -64,7 +90,19 @@ public:
         }
         for (auto* child : getChildren())
             child->setWantsKeyboardFocus(false);
+        auto automate = [this]
+        {
+            if (menuEngine != nullptr && menuProject != nullptr)
+                AutomationMenus::showForControl(*menuEngine, *menuProject, param);
+        };
+        slider.onRightClick = menu.onRightClick = toggle.onRightClick = automate;
         update();
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu() && menuEngine != nullptr && menuProject != nullptr)
+            AutomationMenus::showForControl(*menuEngine, *menuProject, param);
     }
 
     void resized() override
@@ -136,9 +174,9 @@ private:
     te::AutomatableParameter& param;
     const EffectPlugin::Control::Kind kind;
     juce::Label name, value;
-    juce::Slider slider;
-    juce::ComboBox menu;
-    juce::TextButton toggle;
+    RightClickable<juce::Slider> slider;
+    RightClickable<juce::ComboBox> menu;
+    RightClickable<juce::TextButton> toggle;
 };
 
 
@@ -426,6 +464,8 @@ EffectEditor::~EffectEditor() { stopTimer(); }
 
 void EffectEditor::install(AudioEngine* engine, Project* project)
 {
+    menuEngine = engine;
+    menuProject = project;
     EffectPlugin::editorFactory = [engine, project](EffectPlugin& e) -> std::unique_ptr<te::Plugin::EditorComponent>
     {
         if (auto custom = createSamplerEditor(e, engine, project))

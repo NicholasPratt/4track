@@ -157,8 +157,7 @@ void ArrangeView::viewChanged()
 void ArrangeView::layoutHeaders()
 {
     for (int t = 0; t < kNumTracks; ++t)
-        headers[(size_t) t]->setBounds(0, t * TrackLanes::kTrackHeight - lanes.scrollY,
-                                       kHeaderWidth, TrackLanes::kTrackHeight);
+        headers[(size_t) t]->setBounds(0, lanes.trackTop(t) - lanes.scrollY, kHeaderWidth, lanes.trackHeight(t));
 }
 
 void ArrangeView::scrollBarMoved(juce::ScrollBar* sb, double newRangeStart)
@@ -223,6 +222,13 @@ void ArrangeView::tick()
 {
     for (auto& h : headers)
         h->refresh();
+
+    // Automation lanes opened or closed (the A button, a lane menu, undo): lay out again.
+    if (const int height = lanes.getContentHeight(); height != laidOutHeight)
+    {
+        laidOutHeight = height;
+        resized();
+    }
 
     if (engine.getState() != AudioEngine::State::Stopped)
     {

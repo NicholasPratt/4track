@@ -56,6 +56,7 @@ private:
     TrackLanes lanes;
     juce::Component headerColumn;
     std::array<std::unique_ptr<TrackHeader>, kNumTracks> headers;
+    int laidOutHeight = -1;
     juce::ScrollBar hScroll { false }, vScroll { true }, lyricScroll { true };
     int selectedTrack = 0;
 };

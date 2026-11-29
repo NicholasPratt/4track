@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "../Audio/AutomationLanes.h"
 #include "Busy.h"
 #include "AudioSettingsDialog.h"
 #include "MidiSettingsDialog.h"
@@ -1061,6 +1062,33 @@ void MainComponent::runDebugSnapshot(const juce::StringArray& args)
                 });
             }
         }
+        else if (args[i] == "--lanes-demo" && i + 1 < args.size())   // --lanes-demo <track>: a Filter with three lanes drawn
+        {
+            const int t = args[++i].getIntValue();
+            juce::String error;
+            if (auto* filter = dynamic_cast<FilterEffect*>(engine.addEffect(t, FilterEffect::xmlTypeName, error)))
+            {
+                auto keyOf = [&](te::AutomatableParameter* p)
+                {
+                    for (auto& target : engine.getAutomationTargets(t))
+                        if (target.param == p)
+                            return target.key;
+                    return juce::String();
+                };
+                const double bar = (double) engine.getSamplesPerBar() / engine.getSampleRate();
+                auto* um = &project.getEdit().getUndoManager();
+                auto& cutoff = filter->cutoff->getCurve();
+                cutoff.addPoint(te::TimePosition(), 200.0f, 0.0f, um);
+                cutoff.addPoint(te::TimePosition::fromSeconds(bar * 2), 8000.0f, 0.0f, um);
+                cutoff.addPoint(te::TimePosition::fromSeconds(bar * 3), 1000.0f, 0.0f, um);
+                Automation::writeBlocks(*filter->mode, { { 0.0, 0.0f }, { bar * 1.5, 1.0f }, { bar * 2.5, 3.0f }, { bar * 3.5, 0.0f } }, um);
+                Automation::writeBlocks(*filter->lfoSync, { { 0.0, 1.0f }, { bar * 2, 0.0f } }, um);
+                engine.setLane(t, 0, keyOf(filter->cutoff));
+                engine.setLane(t, 1, keyOf(filter->mode));
+                engine.setLane(t, 2, keyOf(filter->lfoSync));
+                engine.setLanesOpen(t, true);
+            }
+        }
         else if (args[i] == "--automate" && i + 1 < args.size())   // --automate <track>: a volume curve, shown
         {
             const int t = args[++i].getIntValue();
@@ -1076,7 +1104,8 @@ void MainComponent::runDebugSnapshot(const juce::StringArray& args)
                     curve.addPoint(te::TimePosition::fromSeconds(bar * 2.0), unity * 0.35f, 0.0f, um);
                     curve.addPoint(te::TimePosition::fromSeconds(bar * 3.0), unity * 0.35f, 0.0f, um);
                     curve.addPoint(te::TimePosition::fromSeconds(bar * 3.5), unity, 0.0f, um);
-                    engine.getTrack(t).automationShown = target.key;
+                    engine.setLane(t, 0, target.key);
+                    engine.setLanesOpen(t, true);
                 }
         }
         else if (args[i] == "--instrument" && i + 2 < args.size())   // --instrument <track> <8track instrument, e.g. eightTrackAnalogSynth>

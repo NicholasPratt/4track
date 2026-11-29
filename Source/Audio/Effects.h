@@ -24,6 +24,9 @@ class EffectPlugin : public te::Plugin
 public:
     explicit EffectPlugin(te::PluginCreationInfo);
     ~EffectPlugin() override;
+    /** Tracktion deletes the parameters here (from each effect's notifyListenersOfDeletion,
+        before ~EffectPlugin runs), so the controls let go of them first. */
+    void selectableAboutToBeDeleted() override;
 
     /** One control in the effect's window. */
     struct Control
@@ -178,6 +181,7 @@ protected:
 private:
     static inline const juce::Identifier presetNameProperty { "presetName" }, presetFactoryProperty { "presetFactory" };
     std::vector<Control> controls;
+    bool controlsDetached = false;
     std::atomic<double> tempoBpm { 120.0 };
     std::atomic<bool> panicPending { false };
 };

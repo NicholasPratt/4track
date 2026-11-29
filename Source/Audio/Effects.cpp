@@ -67,8 +67,20 @@ EffectPlugin::EffectPlugin(te::PluginCreationInfo info) : te::Plugin(info)
 
 EffectPlugin::~EffectPlugin()
 {
-    for (auto& c : controls)
-        c.param->detachFromCurrentValue();
+    if (!controlsDetached)   // an effect that never called notifyListenersOfDeletion
+        for (auto& c : controls)
+            c.param->detachFromCurrentValue();
+}
+
+void EffectPlugin::selectableAboutToBeDeleted()
+{
+    // The parameters are deleted below: touching them after that (as ~EffectPlugin used to)
+    // read freed memory, and now and then crashed 8track while closing a song.
+    if (!controlsDetached)
+        for (auto& c : controls)
+            c.param->detachFromCurrentValue();
+    controlsDetached = true;
+    te::Plugin::selectableAboutToBeDeleted();
 }
 
 te::AutomatableParameter* EffectPlugin::addKnob(const juce::String& id, const juce::String& name,

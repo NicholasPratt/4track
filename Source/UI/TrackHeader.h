@@ -34,7 +34,7 @@ private:
     void styleMonitorButton();
     void showTrackMenu();
     void showInstrumentMenu();
-    void showAutomationMenu();
+    void toggleLanes();
     void styleAutomationButton();
     void setMidi(bool);
     void updateKind();
@@ -56,4 +56,16 @@ private:
            kMissingOutput = 3998, kBothPlay = 3999, kMidiSettings = 4000, kFirstBuiltIn = 5000 };
     juce::Slider volume, pan;
     LevelMeter meter { false };
+
+    /** A lane's name beside its row: what it controls and its value now. Click to choose. */
+    struct LaneLabel : juce::Component
+    {
+        LaneLabel(TrackHeader& h, int l) : header(h), lane(l) {}
+        void paint(juce::Graphics&) override;
+        void mouseDown(const juce::MouseEvent&) override;
+        TrackHeader& header;
+        const int lane;
+        juce::String shown;
+    };
+    std::array<std::unique_ptr<LaneLabel>, AudioEngine::kAutomationLanes> laneLabels;
 };
