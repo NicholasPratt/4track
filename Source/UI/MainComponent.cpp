@@ -536,7 +536,7 @@ void MainComponent::perform(int command, Context context)
     const auto state = engine.getState();
     const bool stopped = state == AudioEngine::State::Stopped;
     if (state == AudioEngine::State::Recording &&
-        (command == cmdCut || command == cmdPaste || command == cmdDelete || command == cmdDuplicate || command == cmdSplit
+        (command == cmdCut || command == cmdPaste || command == cmdDelete || command == cmdDuplicate || command == cmdSplit || command == cmdJoin
          || command == cmdPrevious || command == cmdNext || command == cmdPreviousBar || command == cmdNextBar))
         return;
 
@@ -559,6 +559,7 @@ void MainComponent::perform(int command, Context context)
         case cmdPaste:    paste(); break;
         case cmdDuplicate: duplicateSelection(); break;
         case cmdSplit:    splitSelection(); break;
+        case cmdJoin:     if (context == Context::Arrangement) arrange->getLanes().joinSelection(); break;
         case cmdDelete:   deleteSelection(); break;
         case cmdSelectAll: arrange->getLanes().selectAll(); break;
 
@@ -691,6 +692,8 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&)
             {
                 m.addItem(item(cmdDuplicate, "Duplicate Clips", hasSelection && canWriteProject));
                 m.addItem(item(cmdSplit, "Split Clips at Playhead", canWriteProject));
+                m.addItem(item(cmdJoin, arrange->getLanes().getSelection().size() == 1 ? "Join with Next Clip" : "Join Clips",
+                               canWriteProject && !arrange->getLanes().joinTargets().empty()));
             }
             else if (editingNotes)
             {

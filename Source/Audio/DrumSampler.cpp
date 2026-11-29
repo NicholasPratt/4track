@@ -172,6 +172,8 @@ void DrumSampler::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Id
             reloadPad(i);
 }
 
+std::vector<juce::Identifier> DrumSampler::getPresetProperties() const { return { factoryKitID }; }
+
 bool DrumSampler::loadPad(int pad, const juce::File& file, juce::String& error)
 {
     if (!juce::isPositiveAndBelow(pad, kPads))

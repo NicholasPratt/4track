@@ -681,6 +681,42 @@ namespace
     enum SelectionAction { kJoin = 20, kNormalise, kTransposeUp, kTransposeDown, kOctaveUp, kOctaveDown };
 }
 
+std::set<juce::int64> TrackLanes::joinTargets() const
+{
+    if (selection.size() != 1)
+        return project.canJoin(selection) ? selection : std::set<juce::int64> {};
+    const auto& arrangement = project.getArrangement();
+    for (auto& lane : arrangement.tracks)
+        for (auto& c : lane)
+            if (c.id == *selection.begin())
+            {
+                const Clip* next = nullptr;
+                for (auto& other : lane)
+                    if (other.start > c.start && (next == nullptr || other.start < next->start))
+                        next = &other;
+                if (next == nullptr || next->midi != c.midi)
+                    return {};
+                std::set<juce::int64> ids { c.id, next->id };
+                return project.canJoin(ids) ? ids : std::set<juce::int64> {};
+            }
+    return {};
+}
+
+void TrackLanes::joinSelection()
+{
+    const auto ids = joinTargets();
+    if (ids.empty())
+        return;
+    juce::String error;
+    auto joined = project.joinClips(ids, error);
+    if (joined.empty())
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Join Clips", error);
+    else
+        selection = std::move(joined);
+    pruneSelection();
+    repaint();
+}
+
 void TrackLanes::addSelectionActions(juce::PopupMenu& menu) const
 {
     bool anyAudio = false, anyMidi = false;
@@ -688,7 +724,7 @@ void TrackLanes::addSelectionActions(juce::PopupMenu& menu) const
         if (auto* c = project.getArrangement().findClip(id))
             (c->midi ? anyMidi : anyAudio) = true;
 
-    menu.addItem(kJoin, "Join Clips", project.canJoin(selection));
+    menu.addItem(kJoin, selection.size() == 1 ? "Join with Next Clip" : "Join Clips", !joinTargets().empty());
     menu.addItem(kNormalise, "Normalise", anyAudio);
     juce::PopupMenu transpose;
     transpose.addItem(kTransposeUp, "+1 Semitone", anyMidi);
@@ -702,16 +738,7 @@ bool TrackLanes::performSelectionAction(int result)
 {
     switch (result)
     {
-        case kJoin:
-        {
-            juce::String error;
-            auto joined = project.joinClips(selection, error);
-            if (joined.empty())
-                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Join Clips", error);
-            else
-                selection = std::move(joined);
-            break;
-        }
+        case kJoin:          joinSelection(); break;
         case kNormalise:     project.normaliseClips(selection); break;
         case kTransposeUp:   project.transposeClips(selection, 1); break;
         case kTransposeDown: project.transposeClips(selection, -1); break;

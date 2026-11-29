@@ -30,6 +30,7 @@ public:
     std::vector<FileSlot> getFileSlots() override;
     void getFileReferences(std::vector<FileReference>&) override;
     void restorePluginStateFromValueTree(const juce::ValueTree&) override;
+    void fileReferenceChanged(const juce::Identifier&) override { applyImpulseResponse(); }
 
     enum Model { Overdrive, Distortion, Fuzz, Tube };
     // Cabinet values are stored in projects and automation. Append new choices.

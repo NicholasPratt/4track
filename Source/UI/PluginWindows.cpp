@@ -2,6 +2,7 @@
 #include "Busy.h"
 #include "EffectEditor.h"
 #include "SamplerEditors.h"
+#include "PresetBar.h"
 #include "../Audio/Effects.h"
 #include "Theme.h"
 
@@ -237,6 +238,11 @@ namespace
     public:
         WindowContent(te::Plugin& plugin, std::unique_ptr<te::Plugin::EditorComponent> e) : editor(std::move(e))
         {
+            if (auto* effect = dynamic_cast<EffectPlugin*>(&plugin))
+            {
+                presets = std::make_unique<PresetBar>(*effect);
+                addAndMakeVisible(*presets);
+            }
             if (midiEngine != nullptr)
             {
                 bar = std::make_unique<MidiLearnBar>(plugin, *midiEngine);
@@ -251,6 +257,8 @@ namespace
         void resized() override
         {
             auto r = getLocalBounds();
+            if (presets != nullptr)
+                presets->setBounds(r.removeFromTop(PresetBar::kHeight));
             if (bar != nullptr)
                 bar->setBounds(r.removeFromTop(MidiLearnBar::kHeight));
             if (!fitting)
@@ -267,11 +275,12 @@ namespace
         void fit()
         {
             const juce::ScopedValueSetter<bool> guard(fitting, true);
-            const int barHeight = bar != nullptr ? MidiLearnBar::kHeight : 0;
+            const int barHeight = (bar != nullptr ? MidiLearnBar::kHeight : 0) + (presets != nullptr ? PresetBar::kHeight : 0);
             editor->setTopLeftPosition(0, barHeight);
             setSize(juce::jmax(bar != nullptr ? 380 : 8, editor->getWidth()), editor->getHeight() + barHeight);
         }
 
+        std::unique_ptr<PresetBar> presets;
         std::unique_ptr<MidiLearnBar> bar;
         std::unique_ptr<te::Plugin::EditorComponent> editor;
         bool fitting = false;

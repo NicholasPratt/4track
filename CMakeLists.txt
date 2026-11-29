@@ -133,6 +133,8 @@ target_sources(8TrackTests PRIVATE
     Source/Audio/AudioEngine.cpp
     Source/Audio/Effects.cpp
     Source/Audio/EffectTypes.cpp
+    Source/Audio/Presets.cpp
+    Source/Audio/FactoryPresets.cpp
     Source/Audio/Dynamics.cpp
     Source/Audio/EqDeEsser.cpp
     Source/Audio/Drive.cpp

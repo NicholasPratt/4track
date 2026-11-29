@@ -310,6 +310,7 @@ bool DriveEffect::loadImpulseResponse(const juce::File& file, juce::String& erro
     if (file == juce::File())
     {
         edit.getUndoManager().beginNewTransaction("Clear impulse response");
+        const juce::ScopedValueSetter<bool> loading(ignoreFileChanges, true);
         setFileProperty(irProperty, {});
         applyImpulseResponse();
         return true;
@@ -328,6 +329,7 @@ bool DriveEffect::loadImpulseResponse(const juce::File& file, juce::String& erro
         return false;
     }
     edit.getUndoManager().beginNewTransaction("Load impulse response " + file.getFileName());
+    const juce::ScopedValueSetter<bool> loading(ignoreFileChanges, true);
     setFileProperty(irProperty, adoptFile(file));
     cab->setParameter((float) ImpulseResponse, juce::sendNotification);
     applyImpulseResponse();

@@ -1,4 +1,5 @@
 #include "../Source/UI/PianoRoll.h"
+#include "../Source/Audio/Presets.h"
 #include "../Source/Audio/TunerCapture.h"
 #include "../Source/Audio/Mp3Encoder.h"
 #include "../Source/UI/LyricRows.h"
@@ -4301,6 +4302,119 @@ public:
                 b = playInto(*k.plugin, { { 76, 0.0, 0.3 } }, 0.3);
                 expectWithinAbsoluteError(frequency(b, 0.02, 0.2, 659.26), 659.26, 7.0, "and it plays in tune from there");
                 expect(!k->useRecording(nullptr, err) && err.isNotEmpty(), "a silent take says so");
+            }
+
+            beginTest("Presets: every factory preset fits its effect and applies cleanly");
+            {
+                for (auto& type : EffectPlugin::getTypes())
+                {
+                    auto plugin = fresh.getPluginCache().createNewPlugin(type.xmlType, {});
+                    auto* effect = dynamic_cast<EffectPlugin*>(plugin.get());
+                    expect(effect != nullptr, type.name);
+                    if (effect == nullptr)
+                        continue;
+                    const auto problems = Presets::factoryPresetProblems(*effect);
+                    expect(problems.isEmpty(), type.name + ": " + problems.joinIntoString("; "));
+                    const auto presets = Presets::list(*effect);
+                    expect(!presets.empty() && presets.front().name == "Default" && presets.front().factory, type.name + " starts with Default");
+                    for (auto& info : presets)
+                    {
+                        if (!info.factory)
+                            continue;
+                        juce::String err;
+                        expect(Presets::apply(*effect, info, err) && err.isEmpty(), type.name + " / " + info.name + ": " + err);
+                        expectEquals(effect->getPresetName(), info.name);
+                        expect(effect->matchesPreset(Presets::load(info), {}), type.name + " / " + info.name + " is unchanged after loading");
+                    }
+                }
+            }
+
+            beginTest("Presets: save, change, reload, undo, rename and delete");
+            {
+                const auto root = dir.getChildFile("Presets");
+                root.deleteRecursively();
+                Presets::setRootFolder(root);
+                juce::String err;
+                auto* plugin = engine.addEffect(0, FilterEffect::xmlTypeName, err);
+                auto* filter = dynamic_cast<FilterEffect*>(plugin);
+                expect(filter != nullptr, err);
+                set(filter->cutoff, 500.0f);
+                set(filter->mode, (float) EffectSvf::Notch);
+                const auto saved = Presets::save(*filter, "My: Notch", err);
+                expect(saved.has_value(), err);
+                expectEquals(saved->name, juce::String("My Notch"), "characters a file can't have are taken out");
+                expect(saved->file.existsAsFile() && saved->file.isAChildOf(root), saved->file.getFullPathName());
+                expect(Presets::find(*filter, "My Notch", false).has_value());
+                expect(Presets::current(*filter).has_value() && !filter->isFactoryPreset(), "it's now the effect's preset");
+                expect(filter->matchesPreset(Presets::load(*saved), {}), "unchanged right after saving");
+
+                set(filter->cutoff, 3000.0f);
+                expect(!filter->matchesPreset(Presets::load(*saved), {}), "a moved knob shows as a change");
+                const auto list = Presets::list(*filter);
+                expect(!list.back().factory && list.back().name == "My Notch", "yours come after the factory presets");
+
+                expect(Presets::apply(*filter, *Presets::find(*filter, "Default", true), err), err);
+                expectWithinAbsoluteError(filter->cutoff->getCurrentValue(), 1000.0f, 0.5f, "Default resets the cutoff");
+                expectEquals(juce::roundToInt(filter->mode->getCurrentValue()), (int) EffectSvf::LowPass, "and the type");
+                expect(Presets::apply(*filter, *saved, err), err);
+                expectWithinAbsoluteError(filter->cutoff->getCurrentValue(), 500.0f, 0.5f, "loading it brings the cutoff back");
+                expectEquals(juce::roundToInt(filter->mode->getCurrentValue()), (int) EffectSvf::Notch);
+                expectEquals(edit.getUndoManager().getUndoDescription(), juce::String("Load preset My Notch"));
+                edit.getUndoManager().undo();   // the knob follows the stored value on the message loop
+                expectWithinAbsoluteError((float) filter->state["cutoff"], 1000.0f, 0.5f, "loading is one undo step");
+                expectEquals(filter->getPresetName(), juce::String("Default"), "and undo puts the name back");
+                edit.getUndoManager().redo();
+
+                const auto renamed = Presets::rename(*filter, *saved, "Deep Notch", err);
+                expect(renamed.has_value() && renamed->file.existsAsFile() && !saved->file.exists(), err);
+                expectEquals(filter->getPresetName(), juce::String("Deep Notch"), "renaming the effect's preset follows it");
+                expect(!Presets::rename(*filter, *Presets::find(*filter, "Default", true), "X", err), "factory presets can't be renamed");
+                auto other = Presets::save(*filter, "Other", err);
+                expect(other.has_value() && !Presets::rename(*filter, *other, "Deep Notch", err) && err.contains("already"), "no clashes");
+                expect(Presets::remove(*filter, *renamed) && !renamed->file.exists(), "delete moves it to the Trash");
+                expect(!Presets::find(*filter, "Deep Notch", false).has_value());
+                Presets::remove(*filter, *other);
+                engine.removeInsert(*plugin);
+            }
+
+            beginTest("Presets: a kit keeps copies of its sounds, and shaping presets keep yours");
+            {
+                Standalone<DrumSampler> d(fresh);
+                const auto hit = writeTone("preset-hit.wav", 800.0, 0.3);
+                juce::String err;
+                expect(d->loadPad(0, hit, err), err);
+                set(d->pads[0].tune, 5.0f);
+                const auto kit = Presets::save(*d.effect, "My Kit", err);
+                expect(kit.has_value(), err);
+                const auto sounds = kit->file.getSiblingFile("My Kit Sounds");
+                expectEquals(sounds.getNumberOfChildFiles(juce::File::findFiles), 1, "the pad's sound is copied beside the preset");
+
+                expect(Presets::apply(*d.effect, *Presets::find(*d.effect, "Acoustic Kit", true), err), err);
+                expect(d->getFactoryKit() == DrumSampler::FactoryKit::acoustic, "a factory kit preset loads the kit");
+                expect(d->getPadFile(0) == juce::File(), "and replaces your pad");
+                expectWithinAbsoluteError(d->pads[0].tune->getCurrentValue(), 0.0f, 0.01f);
+
+                hit.deleteFile();   // the preset doesn't need the original any more
+                expect(Presets::apply(*d.effect, *kit, err) && err.isEmpty(), err);
+                expect(d->getPadFile(0).existsAsFile() && !d->getPadFile(0).isAChildOf(sounds), "the sound comes back, as a copy outside the preset");
+                expect(d->getFactoryKit() == DrumSampler::FactoryKit::empty, "and the kit it had");
+                expect(d->getPadSample(0) != nullptr, "and it's loaded");
+                expectWithinAbsoluteError(d->pads[0].tune->getCurrentValue(), 5.0f, 0.01f);
+                expect(d->matchesPreset(Presets::load(*kit), sounds), "unchanged after loading it");
+                expect(Presets::apply(*d.effect, *kit, err), err);
+                expect(d->getPadFile(0).getParentDirectory().getNumberOfChildFiles(juce::File::findFiles, "preset-hit*") == 1,
+                       "loading it again reuses the copy");
+
+                Standalone<KeySampler> k(fresh);
+                const auto tone = writeTone("preset-tone.wav", 440.0, 0.3);
+                expect(k->loadFile(tone, err), err);
+                expect(Presets::apply(*k.effect, *Presets::find(*k.effect, "Pluck", true), err), err);
+                expect(k->getSample() != nullptr && k->getFile().existsAsFile(), "a shaping preset keeps your sound");
+                expect(Presets::apply(*k.effect, *Presets::find(*k.effect, "Default", true), err), err);
+                expect(k->getSample() != nullptr, "and so does Default");
+
+                Presets::remove(*d.effect, *kit);
+                Presets::setRootFolder({});
             }
 
             beginTest("Sidechain in the real mix: a muted key track ducks another track");

@@ -100,6 +100,26 @@ public:
     /** Every file reference of 8track's effects in an Edit. */
     static std::vector<FileReference> findFileReferences(te::Edit&);
 
+    // Presets (see Presets.h). A preset keeps every control, the properties named by
+    // getPresetProperties(), and copies of the files named by getFileReferences().
+
+    /** The settings as a preset tree. Copies of the effect's files go into soundsFolder
+        (made only if there are any), and the tree names them relative to it. */
+    juce::ValueTree createPreset(const juce::String& name, const juce::File& soundsFolder);
+    /** Applies a preset as one undo step, and remembers its name. Controls it doesn't
+        mention go to their defaults. Its files are found in soundsFolder and copied into the
+        project. False, with an error, for another effect's preset; a missing file is
+        reported in error but the rest is still applied. */
+    bool applyPreset(const juce::ValueTree& preset, const juce::File& soundsFolder, juce::String& error);
+    /** True if the settings are still the preset's. */
+    bool matchesPreset(const juce::ValueTree& preset, const juce::File& soundsFolder);
+    /** The last preset applied or saved, kept with the effect. */
+    juce::String getPresetName() const { return state[presetNameProperty].toString(); }
+    bool isFactoryPreset() const { return state[presetFactoryProperty]; }
+    void setPresetName(const juce::String& name, bool factory);   // not an undo step
+    /** State properties, besides controls and files, that a preset keeps (the factory kit). */
+    virtual std::vector<juce::Identifier> getPresetProperties() const { return {}; }
+
     /** The built-in effects, for the insert and instrument menus. */
     struct Type { juce::String name, xmlType, description; Kind kind = Kind::Effect; };
     static std::vector<Type> getTypes();
@@ -136,6 +156,12 @@ protected:
         working if the original moves. Returns the copy (or the file, if already inside). */
     juce::File adoptFile(const juce::File&) const;
 
+    /** A file property named by getFileReferences() changed from outside the effect's own
+        loader (undo, a preset): load it. Not called while ignoreFileChanges is set. */
+    virtual void fileReferenceChanged(const juce::Identifier&) {}
+    bool ignoreFileChanges = false;   // set while a loader sets the property and loads the file itself
+    void valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier&) override;
+
     /** Position in quarter notes at the start of this block, if the transport is playing. */
     std::optional<double> getBeatPosition(const te::PluginRenderContext&) const;
 
@@ -150,6 +176,7 @@ protected:
     static std::pair<float, float> mixGains(float mix) { return { juce::jmin(1.0f, 2.0f * (1.0f - mix)), juce::jmin(1.0f, 2.0f * mix) }; }
 
 private:
+    static inline const juce::Identifier presetNameProperty { "presetName" }, presetFactoryProperty { "presetFactory" };
     std::vector<Control> controls;
     std::atomic<double> tempoBpm { 120.0 };
     std::atomic<bool> panicPending { false };

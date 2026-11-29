@@ -86,6 +86,7 @@ private:
     void render(Voice&, const Outputs&, int n);
     static const juce::Identifier& padProperty(int pad);
     void valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier&) override;
+    std::vector<juce::Identifier> getPresetProperties() const override;
     void reloadPad(int pad);
     void applyPreviewRequest(bool transportPlaying);
 

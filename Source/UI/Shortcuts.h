@@ -14,7 +14,7 @@ namespace Shortcuts
         cmdZoomIn, cmdZoomOut, cmdZoomFit, cmdMixer, cmdShowShortcuts, cmdShowTuner,
         cmdPrevious, cmdNext, cmdPreviousBar, cmdNextBar,
         cmdQuantize, cmdPitchUp, cmdPitchDown, cmdOctaveUp, cmdOctaveDown, cmdCloseEditor, cmdEditSongNote,
-        cmdDrumSequencer, cmdAllNotesOff
+        cmdDrumSequencer, cmdAllNotesOff, cmdJoin
     };
 
     struct Binding
@@ -61,6 +61,7 @@ namespace Shortcuts
         { Context::Arrangement, cmdSelectAll, "Select all clips", 'A', juce::ModifierKeys::commandModifier },
         { Context::Arrangement, cmdDelete, "Delete selected clips", juce::KeyPress::backspaceKey, 0, juce::KeyPress::deleteKey },
         { Context::Arrangement, cmdSplit, "Split clips at playhead", 'S' },
+        { Context::Arrangement, cmdJoin, "Join selected clips (one clip: join it with the next)", 'J', juce::ModifierKeys::commandModifier },
         { Context::Arrangement, cmdPrevious, "Move playhead left by one grid step", juce::KeyPress::leftKey },
         { Context::Arrangement, cmdNext, "Move playhead right by one grid step", juce::KeyPress::rightKey },
         { Context::Arrangement, cmdPreviousBar, "Move playhead left by one bar", juce::KeyPress::leftKey, juce::ModifierKeys::shiftModifier },

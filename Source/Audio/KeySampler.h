@@ -32,6 +32,7 @@ public:
     std::vector<FileSlot> getFileSlots() override;
     void getFileReferences(std::vector<FileReference>&) override;
     void restorePluginStateFromValueTree(const juce::ValueTree&) override;
+    void fileReferenceChanged(const juce::Identifier&) override { reload(); }
 
     static constexpr int kVoices = 16;
 

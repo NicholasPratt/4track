@@ -62,6 +62,7 @@ bool KeySampler::loadFile(const juce::File& file, juce::String& error)
     if (file == juce::File())
     {
         edit.getUndoManager().beginNewTransaction("Clear sample");
+        const juce::ScopedValueSetter<bool> loading(ignoreFileChanges, true);
         setFileProperty(fileProperty, {});
         slot.set(nullptr);
         return true;
@@ -70,6 +71,7 @@ bool KeySampler::loadFile(const juce::File& file, juce::String& error)
     if (sample == nullptr)
         return false;
     edit.getUndoManager().beginNewTransaction("Load " + file.getFileName());
+    const juce::ScopedValueSetter<bool> loading(ignoreFileChanges, true);
     setFileProperty(fileProperty, adoptFile(file));
     slot.set(sample);
     return true;
@@ -103,6 +105,7 @@ bool KeySampler::useRecording(Sample::Ptr sample, juce::String& error)
     }
     sample->name = file.getFileNameWithoutExtension();
     edit.getUndoManager().beginNewTransaction("Record into the Sampler");
+    const juce::ScopedValueSetter<bool> loading(ignoreFileChanges, true);
     setFileProperty(fileProperty, file);
     slot.set(sample);
     detectRoot();

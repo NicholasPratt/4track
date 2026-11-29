@@ -118,6 +118,18 @@ void EffectPlugin::restorePluginStateFromValueTree(const juce::ValueTree& v)
         p->updateFromAttachedValue();
 }
 
+void EffectPlugin::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property)
+{
+    te::Plugin::valueTreePropertyChanged(tree, property);
+    if (tree != state || ignoreFileChanges)
+        return;
+    std::vector<FileReference> refs;
+    getFileReferences(refs);
+    for (auto& ref : refs)
+        if (ref.state == state && ref.property == property)
+            fileReferenceChanged(property);
+}
+
 juce::String EffectPlugin::signedText(float v, int decimals, const char* unit)
 {
     return (v > 0.0f ? "+" : "") + juce::String(v, decimals) + unit;

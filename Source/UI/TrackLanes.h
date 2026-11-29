@@ -49,6 +49,11 @@ public:
     void clearSelection() { selection.clear(); repaint(); }
     void setSelection(std::set<juce::int64> ids) { selection = std::move(ids); repaint(); }
     void pruneSelection();
+    /** What Join acts on: the selected clips, or with one clip selected, it and the next
+        clip on its track. Empty when there's nothing to join. */
+    std::set<juce::int64> joinTargets() const;
+    /** Joins joinTargets(), selects the result, and reports any problem. */
+    void joinSelection();
 
     std::function<void()> onViewChanged;    // scrolled or zoomed
     std::function<void(int)> onTrackClicked;
