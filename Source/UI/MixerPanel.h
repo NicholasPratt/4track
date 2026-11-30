@@ -111,6 +111,8 @@ public:
     void resized() override;
 
     static constexpr int kHeight = 330 + 76;   // knobs, inserts, fader
+    static constexpr int kMinHeight = 250;       // inserts, fader
+    static constexpr int kKnobsHeight = 368;     // any shorter and the strips put their knobs away
 
 private:
     std::array<std::unique_ptr<ChannelStrip>, kNumTracks> strips;

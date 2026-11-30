@@ -206,6 +206,17 @@ void AudioEngine::setLane(int track, int lane, const juce::String& key)
     um.beginNewTransaction();
 }
 
+void AudioEngine::clearLanes(int track, juce::UndoManager& um)
+{
+    for (auto& target : getAutomationTargets(track))
+        if (target.param->hasAutomationPoints())
+            target.param->getCurve().clear(&um);
+    if (auto* t = getAudioTrack(track))
+        for (int lane = 0; lane < kAutomationLanes; ++lane)
+            if (getLaneKey(track, lane).isNotEmpty())
+                t->state.setProperty(laneProperty(lane), juce::String(), &um);
+}
+
 bool AudioEngine::areLanesOpen(int track) const
 {
     auto* t = getAudioTrack(track);

@@ -128,6 +128,8 @@ namespace
     {
         // A plugin that crashes while being scanned takes down a helper process, not 8track.
         bool canScanPluginsOutOfProcess() override { return true; }
+        // A muted track that keys a compressor or gate keeps running, but mustn't be heard through the buses.
+        bool shouldProcessAuxSendWhenTrackIsMuted(te::AuxSendPlugin&) override { return false; }
     };
 }
 
@@ -586,7 +588,7 @@ void AudioEngine::pullAll()
 
 void AudioEngine::sync()
 {
-    if (edit == nullptr)
+    if (edit == nullptr || bouncing)
         return;
 
     for (int t = 0; t < kNumTracks; ++t)
@@ -717,6 +719,127 @@ void AudioEngine::applyBusMuteSolo()
     // Tracks are heard only through the soloed bus, unless they're soloed too.
     for (int t = 0; t < kNumTracks; ++t)
         strips[(size_t) t].mainGate->setCutBySolo((solo1 || solo2) && !synced[(size_t) t].solo);
+}
+
+AudioEngine::BounceScope::BounceScope(AudioEngine& e, const std::set<int>& sources) : engine(e)
+{
+    engine.sync();
+    engine.bouncing = true;
+
+    auto set = [this](juce::ValueTree tree, const juce::Identifier& property, const juce::var& value)
+    {
+        const bool had = tree.hasProperty(property);
+        restore.push_back([tree, property, had, old = tree[property]]() mutable
+        {
+            if (had)
+                tree.setProperty(property, old, nullptr);
+            else
+                tree.removeProperty(property, nullptr);
+        });
+        tree.setProperty(property, value, nullptr);
+    };
+
+    for (int t = 0; t < kNumTracks; ++t)
+    {
+        auto& s = engine.strips[(size_t) t];
+        const bool heard = sources.count(t) != 0;
+        set(s.track->state, te::IDs::mute, !heard);
+        set(s.track->state, te::IDs::solo, false);
+        s.mainGate->setCutBySolo(false);
+        if (!heard)   // a muted track that keys something would still reach the buses
+            for (auto* send : s.sends)
+                set(send->state, te::IDs::enabled, false);
+    }
+    for (auto& bus : engine.buses)
+        set(bus.track->state, te::IDs::mute, bus.syncedMute);   // not cut by the other bus's solo
+    set(engine.buses[1].input->state, te::IDs::enabled, true);
+}
+
+AudioEngine::BounceScope::~BounceScope()
+{
+    for (auto r = restore.rbegin(); r != restore.rend(); ++r)
+        (*r)();
+    engine.bouncing = false;
+    engine.applyBusMuteSolo();
+}
+
+namespace
+{
+    /** Tracktion's parameters don't go through the undo manager by themselves. */
+    class SetParameter : public juce::UndoableAction
+    {
+    public:
+        SetParameter(AudioEngine& e, te::AutomatableParameter& param, float value)
+            : engine(e), key(AudioEngine::parameterKey(param)), before(param.getCurrentExplicitValue()), after(value) {}
+        bool perform() override { return set(after); }
+        bool undo() override { return set(before); }
+
+    private:
+        bool set(float value)
+        {
+            if (auto* param = engine.findParameter(key))
+                param->setParameter(value, juce::sendNotification);
+            return true;
+        }
+        AudioEngine& engine;
+        const juce::String key;
+        const float before, after;
+    };
+}
+
+void AudioEngine::flattenTrack(int track)
+{
+    if (edit == nullptr || !juce::isPositiveAndBelow(track, kNumTracks))
+        return;
+    auto& um = edit->getUndoManager();
+    auto& s = strips[(size_t) track];
+    auto& p = tracks[(size_t) track];
+
+    clearLanes(track, um);
+    auto unwanted = getInserts(track);
+    if (auto* instrument = getInstrument(track))
+        unwanted.push_back(instrument);
+    if (auto* out = getMidiOutPlugin(track))
+        unwanted.push_back(out);
+    for (auto* plugin : unwanted)
+    {
+        edit->flushPluginStateIfNeeded(*plugin);   // so undo brings it back as it was
+        plugin->deleteFromParent();
+    }
+
+    if (p.midi.load())
+    {
+        p.armed = false;
+        p.monitor = (int) MonitorMode::Off;
+        s.track->state.setProperty(kMidiTrackProperty, false, &um);
+    }
+    const auto set = [&](te::AutomatableParameter& param, float value)
+    {
+        um.perform(new SetParameter(*this, param, value));
+    };
+    s.lowCut->setEnabled(false);
+    set(*s.lowCut->frequency, 20.0f);
+    s.highCut->setEnabled(false);
+    set(*s.highCut->frequency, 20000.0f);
+    set(*s.eq->midGain1, 0.0f);
+    set(*s.volume->volParam, te::decibelsToVolumeFaderPosition(0.0f));
+    set(*s.volume->panParam, 0.0f);
+    for (auto* send : s.sends)
+        send->setEnabled(false);
+    s.mainGate->setOpen(true);
+    setMuteUndoably(track, false);
+    inputsDirty = true;
+}
+
+void AudioEngine::setMuteUndoably(int track, bool muted)
+{
+    auto* t = getAudioTrack(track);
+    if (t == nullptr)
+        return;
+    // Tracktion's setters don't go through the undo manager.
+    auto& um = edit->getUndoManager();
+    t->state.setProperty(te::IDs::mute, muted, &um);
+    t->state.setProperty(te::IDs::solo, false, &um);
 }
 
 bool AudioEngine::hasTrackRoute(int track, Route route) const

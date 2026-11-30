@@ -54,6 +54,9 @@ namespace
     }
 
     constexpr int knobRowHeight = 48;
+    constexpr int kTopGap = 2;   // above the strips
+
+    bool hasRoomForKnobs(const juce::Component& strip) { return strip.getHeight() + kTopGap >= MixerPanel::kKnobsHeight; }
     void layoutRouteButtons(juce::Rectangle<int> bank, std::initializer_list<juce::TextButton*> buttons)
     {
         for (auto* button : buttons)
@@ -529,13 +532,19 @@ void ChannelStrip::resized()
         a.setBounds(row.removeFromLeft(row.getWidth() / 2));
         b.setBounds(row);
     };
-    knobRow(lowCut, highCut);
-    knobRow(midFreq, midGain);
-    auto sends = r.removeFromTop(knobRowHeight).withTrimmedBottom(2);
-    const int columnWidth = sends.getWidth() / 3;
-    pan.setBounds(sends.removeFromLeft(columnWidth));
-    send1.setBounds(sends.removeFromLeft(columnWidth));
-    send2.setBounds(sends);
+    const bool showKnobs = hasRoomForKnobs(*this);
+    for (auto* knob : { &lowCut, &highCut, &midFreq, &midGain, &pan, &send1, &send2 })
+        knob->setVisible(showKnobs);
+    if (showKnobs)
+    {
+        knobRow(lowCut, highCut);
+        knobRow(midFreq, midGain);
+        auto sends = r.removeFromTop(knobRowHeight).withTrimmedBottom(2);
+        const int columnWidth = sends.getWidth() / 3;
+        pan.setBounds(sends.removeFromLeft(columnWidth));
+        send1.setBounds(sends.removeFromLeft(columnWidth));
+        send2.setBounds(sends);
+    }
     r.removeFromTop(4);
     inserts.setBounds(r.removeFromTop(InsertSlots::preferredHeight()).reduced(2, 0));
     r.removeFromTop(4);
@@ -660,11 +669,17 @@ void OutputStrip::resized()
     if (bus1)
     {
         reverb.setBounds(r.removeFromTop(24).reduced(0, 2));
-        auto row = r.removeFromTop(knobRowHeight);
-        const int width = row.getWidth() / 3;
-        room.setBounds(row.removeFromLeft(width));
-        damping.setBounds(row.removeFromLeft(width));
-        wet.setBounds(row);
+        const bool showKnobs = hasRoomForKnobs(*this);
+        for (auto* knob : { &room, &damping, &wet })
+            knob->setVisible(showKnobs);
+        if (showKnobs)
+        {
+            auto row = r.removeFromTop(knobRowHeight);
+            const int width = row.getWidth() / 3;
+            room.setBounds(row.removeFromLeft(width));
+            damping.setBounds(row.removeFromLeft(width));
+            wet.setBounds(row);
+        }
     }
     r.removeFromTop(4);
     inserts.setBounds(r.removeFromTop(InsertSlots::preferredHeight()).reduced(2, 0));
@@ -722,7 +737,7 @@ void MixerPanel::paint(juce::Graphics& g)
 
 void MixerPanel::resized()
 {
-    auto r = getLocalBounds().withTrimmedTop(2);
+    auto r = getLocalBounds().withTrimmedTop(kTopGap);
     const int outputWidth = juce::jmin(124, r.getWidth() / (kNumTracks + AudioEngine::kStereoBusCount + 1));
     master.setBounds(r.removeFromRight(outputWidth));
     bus2.setBounds(r.removeFromRight(outputWidth));

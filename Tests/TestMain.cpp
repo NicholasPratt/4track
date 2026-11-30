@@ -4836,6 +4836,186 @@ public:
 
 static BenchmarkTests benchmarkTests;
 
+class BounceTests : public juce::UnitTest
+{
+public:
+    BounceTests() : juce::UnitTest("Bounce", "8track") {}
+
+    void runTest() override
+    {
+        auto dir = juce::File::createTempFile("8track-bounce");
+        dir.createDirectory();
+        AudioEngine engine;
+        const double sr = engine.getSampleRate();
+        const auto second = (juce::int64) sr;
+        auto tone = writeWav(dir.getChildFile("tone.wav"), sr, (int) (2 * sr), 0.2f);
+        auto other = writeWav(dir.getChildFile("other.wav"), sr, (int) sr, 0.4f);
+        {
+            Project project(engine);
+            const auto untitledFolder = project.getFolder();
+            juce::String error;
+            using Settings = Project::BounceSettings;
+
+            const auto mix = [&]
+            {
+                const auto out = dir.getChildFile("mix.wav");
+                expect(project.exportMix(out, error), error);
+                juce::AudioBuffer<float> buffer(2, (int) (8 * sr));
+                buffer.clear();
+                if (auto reader = std::unique_ptr<juce::AudioFormatReader>(
+                        juce::WavAudioFormat().createReaderFor(out.createInputStream().release(), true)))
+                    reader->read(&buffer, 0, (int) juce::jmin<juce::int64>(buffer.getNumSamples(), reader->lengthInSamples), 0, true, true);
+                return buffer;
+            };
+            const auto expectSame = [&](const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b, const juce::String& what)
+            {
+                float worst = 0.0f;
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int i = 0; i < a.getNumSamples(); ++i)
+                        worst = juce::jmax(worst, std::abs(a.getSample(ch, i) - b.getSample(ch, i)));
+                expect(worst < 0.002f, what + ": differs by " + juce::String(worst, 5));
+            };
+
+            beginTest("What can't be bounced says why");
+            expect(project.whyCannotBounce({ {}, 0 }).isNotEmpty(), "no tracks");
+            expect(project.whyCannotBounce({ { 0, 1 }, 2 }).isNotEmpty(), "empty tracks");
+            expect(!project.bounce({ { 0 }, 2 }, error) && error.isNotEmpty());
+            expect(!project.canUndo(), "nothing happened");
+
+            beginTest("A bounce sounds like the tracks did, through faders, EQ, effects, automation and buses");
+            expect(project.importAudio(tone, 0, second, error), error);
+            expect(project.importAudio(other, 1, 2 * second, error), error);
+            expect(project.importAudio(other, 2, 0, error), error);
+            auto& a = engine.getTrack(0);
+            auto& b = engine.getTrack(1);
+            auto& c = engine.getTrack(2);
+            a.volumeDb = -4.0f;
+            a.pan = -0.6f;
+            b.midGainDb = 3.0f;
+            b.volumeDb = -2.0f;
+            b.pan = 0.3f;
+            b.lowCut = 60.0f;
+            b.highCut = 9000.0f;
+            engine.syncNow();
+            expect(engine.addEffect(1, FilterEffect::xmlTypeName, error) != nullptr, error);
+            engine.setBusReverbEnabled(false);
+            engine.setTrackRoute(0, AudioEngine::Route::Bus1, true);
+            engine.getBus(0).volumeDb = -6.0f;
+            for (auto& target : engine.getAutomationTargets(0))
+                if (target.name == "Volume")
+                {
+                    auto& curve = target.param->getCurve();
+                    auto* um = &project.getEdit().getUndoManager();
+                    curve.addPoint(te::TimePosition::fromSeconds(1.5), target.param->getCurrentValue(), 0.0f, um);
+                    curve.addPoint(te::TimePosition::fromSeconds(2.5), target.param->getCurrentValue() * 0.5f, 0.0f, um);
+                    engine.setLane(0, 0, target.key);
+                }
+            engine.getMaster().volumeDb = -3.0f;   // stays on the master: not in the bounce
+            c.mute = true;
+            const auto before = mix();
+            c.mute = false;
+            a.mute = true;                         // chosen tracks are bounced even if muted
+            c.solo = true;
+            engine.syncNow();
+            const auto clipsBefore = project.getArrangement();
+
+            expect(project.bounce({ { 0, 1 }, 1, Settings::After::mute }, error), error);   // Track 2 is a source too
+            auto& lane = project.getArrangement().tracks[1];
+            expectEquals((int) lane.size(), 1);
+            expectEquals(lane.front().start, second);
+            expect(lane.front().length >= 2 * second - 2 && lane.front().length < 3 * second, "the silent tail is trimmed");
+            expect(lane.front().file.isAChildOf(project.getAudioFolder()));
+            expectEquals((int) project.getArrangement().tracks[0].size(), 1, "the other source keeps its clips");
+            expect(a.mute.load() && !b.mute.load() && !c.mute.load(), "the other source is muted, and nothing else");
+            expect(!c.solo.load(), "a solo doesn't hide the bounce");
+            expect(engine.getInserts(1).empty(), "the destination's effects are in the bounce");
+            expectWithinAbsoluteError(b.midGainDb.load(), 0.0f, 0.01f);
+            c.mute = true;
+            expectSame(before, mix(), "before and after");
+            c.mute = false;
+            engine.syncNow();
+
+            beginTest("Undo and redo a bounce in one step");
+            expect(project.undo());
+            for (size_t t = 0; t < 3; ++t)
+            {
+                expectEquals(project.getArrangement().tracks[t].size(), clipsBefore.tracks[t].size());
+                if (!project.getArrangement().tracks[t].empty())
+                    expect(project.getArrangement().tracks[t].front().file == clipsBefore.tracks[t].front().file);
+            }
+            expectEquals((int) engine.getInserts(1).size(), 1, "the effect is back");
+            expectWithinAbsoluteError(b.midGainDb.load(), 3.0f, 0.01f);
+            expectWithinAbsoluteError(b.volumeDb.load(), -2.0f, 0.01f);
+            expectWithinAbsoluteError(b.pan.load(), 0.3f, 0.01f);
+            expectWithinAbsoluteError(b.lowCut.load(), 60.0f, 0.1f);
+            expectWithinAbsoluteError(b.highCut.load(), 9000.0f, 1.0f);
+            expect(c.solo.load() && a.mute.load(), "solo and mute are back");
+            c.solo = false;
+            a.mute = false;
+            c.mute = true;
+            expectSame(before, mix(), "undone");
+            expect(project.redo());
+            expect(engine.getInserts(1).empty());
+            expect(project.undo());
+
+            beginTest("Bouncing to another track replaces its clips, and can clear the sources");
+            expect(project.bounce({ { 0, 1 }, 2, Settings::After::clear }, error), error);
+            expect(project.getArrangement().tracks[0].empty() && project.getArrangement().tracks[1].empty());
+            expectEquals((int) project.getArrangement().tracks[2].size(), 1);
+            expect(!c.mute.load(), "the destination is heard");
+            expectSame(before, mix(), "bounced to another track");
+            expect(project.undo());
+
+            beginTest("A track that keys a compressor still does, without being heard");
+            if (auto* comp = dynamic_cast<CompressorEffect*>(engine.addEffect(0, CompressorEffect::xmlTypeName, error)))
+            {
+                engine.setLane(0, 0, {});   // its fade would hide the ducking
+                comp->threshold->setParameter(-40.0f, juce::sendNotification);
+                comp->setKeySource(engine.getAudioTrack(3));
+                expect(project.importAudio(other, 3, second, error), error);
+                engine.setTrackRoute(3, AudioEngine::Route::Bus2, true);
+                expect(project.bounce({ { 0 }, 4, Settings::After::mute }, error), error);
+                engine.getTrack(1).mute = engine.getTrack(3).mute = true;
+                engine.getTrack(4).mute = true;
+                const auto silent = mix();
+                expect(silent.getMagnitude(0, silent.getNumSamples()) < 0.0001f, "a muted key isn't heard through its bus");
+                engine.getTrack(4).mute = false;
+                const auto keyed = mix();
+                const int keyedAt = (int) (1.8 * sr), freeAt = (int) (2.8 * sr);
+                expect(keyed.getMagnitude(0, keyedAt, 1000) < keyed.getMagnitude(0, freeAt, 1000) * 0.5f, "ducked while the key plays");
+                expect(keyed.getMagnitude(0, freeAt, 1000) > 0.01f, "audible afterwards");
+                expect(project.undo());
+            }
+            else
+                expect(false, error);
+
+            beginTest("MIDI tracks render to audio, and a MIDI destination becomes an audio track");
+            engine.setTrackMidi(5, true);
+            auto* clip = project.createMidiClip(5, 0, 2 * second);
+            expect(clip != nullptr);
+            clip->getSequence().addNote(60, te::BeatPosition(), te::BeatDuration::fromBeats(1.0), 100, 0, nullptr);
+            expect(!project.bounce({ { 5 }, 5 }, error) && error.contains("instrument"), "no instrument yet");
+            expect(engine.setInstrument(5, AnalogSynth::xmlTypeName, error) != nullptr, error);
+            expect(project.bounce({ { 5 }, 5 }, error), error);
+            expect(!engine.isTrackMidi(5) && engine.getInstrument(5) == nullptr);
+            expectEquals((int) project.getArrangement().tracks[5].size(), 1);
+            expect(!project.getArrangement().tracks[5].front().midi);
+            for (int t = 0; t < 5; ++t)
+                engine.getTrack(t).mute = true;
+            const auto synth = mix();
+            expect(synth.getMagnitude(0, (int) (0.1 * sr), (int) (0.2 * sr)) > 0.01f, "the note is in the audio");
+            expect(project.undo());
+            expect(engine.isTrackMidi(5) && engine.getInstrument(5) != nullptr, "undo makes it a MIDI track again");
+            expect(project.getArrangement().tracks[5].front().midi);
+            untitledFolder.deleteRecursively();
+        }
+        dir.deleteRecursively();
+    }
+};
+
+static BounceTests bounceTests;
+
+
 int main()
 {
     std::setvbuf(stdout, nullptr, _IONBF, 0);   // keep every line if a test crashes

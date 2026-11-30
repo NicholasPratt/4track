@@ -131,6 +131,22 @@ public:
     bool exportMix(const juce::File& file, juce::String& error);
     bool exportMix(const juce::File& file, const ExportSettings&, juce::String& error);
 
+    /** Mixes tracks down to one stereo clip, like bouncing on a tape machine. */
+    struct BounceSettings
+    {
+        enum class After { mute, clear };   // what happens to the source tracks (other than the destination)
+        std::set<int> sources;
+        int destination = 0;                // may be one of the sources
+        After after = After::mute;
+    };
+    /** Why these tracks can't be bounced, or an empty string. */
+    juce::String whyCannotBounce(const BounceSettings&) const;
+    /** Renders the sources as they sound in the mix (instruments, EQ, inserts, faders, pans,
+        automation and the buses they feed, but not the master), with their tail, into a new
+        file in the project. It replaces the destination's clips, and the destination becomes
+        a plain audio track (its settings are in the bounce already). One undo step. */
+    bool bounce(const BounceSettings&, juce::String& error);
+
     /** Call when the device sample rate changes: clip positions are re-read at the new rate. */
     void handleSampleRateChange() { rebuild(); }
 

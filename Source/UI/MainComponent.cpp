@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "BounceDialog.h"
 #include "../Audio/AutomationLanes.h"
 #include "Busy.h"
 #include "AudioSettingsDialog.h"
@@ -44,6 +45,28 @@ namespace
     }
 }
 
+void PanelDivider::paint(juce::Graphics& g)
+{
+    if (isMouseOverOrDragging())
+    {
+        g.setColour(Theme::accent);
+        g.fillRect(getLocalBounds().withSizeKeepingCentre(getWidth(), 2));
+    }
+}
+
+void PanelDivider::mouseDrag(const juce::MouseEvent& e)
+{
+    // Screen positions: the divider moves as it's dragged.
+    onDrag(heightAtStart - (e.getScreenPosition().y - e.getMouseDownScreenPosition().y));
+}
+
+void PanelDivider::mouseUp(const juce::MouseEvent& e)
+{
+    if (e.mouseWasDraggedSinceMouseDown())
+        onDragEnd();
+    repaint();
+}
+
 MainComponent::MainComponent()
 {
     Busy::setHost(this);
@@ -62,6 +85,15 @@ MainComponent::MainComponent()
     pianoRoll->addMouseListener(this, true);
     pianoRoll->onClose = [this] { closePianoRoll(); };
     addChildComponent(*pianoRoll);
+
+    auto& props = engine.getTracktion().getPropertyStorage().getPropertiesFile();
+    mixerHeight = props.getIntValue("mixerHeight", mixerHeight);
+    pianoRollHeight = props.getIntValue("pianoRollHeight", pianoRollHeight);
+    divider.panelHeight = [this] { return limitPanelHeight(wantedPanelHeight()); };
+    divider.onDrag = [this](int height) { setPanelHeight(height); };
+    divider.onDragEnd = [this] { savePanelHeights(); };
+    divider.onReset = [this] { setPanelHeight(MixerPanel::kHeight); savePanelHeights(); };
+    addChildComponent(divider);
     arrange->getLanes().onEditMidiClip = [this](juce::int64 id) { openPianoRoll(id); };
     arrange->getLanes().onCut = [this] { perform(cmdCut, Context::Arrangement); };
     arrange->getLanes().onCopy = [this] { perform(cmdCopy, Context::Arrangement); };
@@ -156,11 +188,41 @@ void MainComponent::resized()
     if (menuBar != nullptr)
         menuBar->setBounds(r.removeFromTop(24));
     transport->setBounds(r.removeFromTop(52));
-    if (pianoRollVisible)
-        pianoRoll->setBounds(r.removeFromBottom(MixerPanel::kHeight));
-    else if (mixerVisible)
-        mixer->setBounds(r.removeFromBottom(MixerPanel::kHeight));
+    const bool panelVisible = pianoRollVisible || mixerVisible;
+    if (panelVisible)
+    {
+        auto& panel = pianoRollVisible ? (juce::Component&) *pianoRoll : (juce::Component&) *mixer;
+        panel.setBounds(r.removeFromBottom(limitPanelHeight(wantedPanelHeight())));
+        divider.setBounds(r.withTop(r.getBottom()).withHeight(PanelDivider::kThickness)
+                              .translated(0, -PanelDivider::kThickness / 2));
+        divider.toFront(false);
+    }
+    divider.setVisible(panelVisible);
     arrange->setBounds(r);
+}
+
+int MainComponent::limitPanelHeight(int height) const
+{
+    constexpr int kMinArrange = 180;
+    const int least = pianoRollVisible ? PianoRoll::kMinHeight : MixerPanel::kMinHeight;
+    int most = getHeight() - transport->getBottom() - kMinArrange;
+    if (pianoRollVisible)
+        most = juce::jmin(most, PianoRoll::kMaxHeight);
+    return juce::jlimit(least, juce::jmax(least, most), height);
+}
+
+void MainComponent::setPanelHeight(int height)
+{
+    wantedPanelHeight() = limitPanelHeight(height);
+    resized();
+}
+
+void MainComponent::savePanelHeights()
+{
+    auto& props = engine.getTracktion().getPropertyStorage().getPropertiesFile();
+    props.setValue("mixerHeight", mixerHeight);
+    props.setValue("pianoRollHeight", pianoRollHeight);
+    props.saveIfNeeded();
 }
 
 //==============================================================================
@@ -549,6 +611,7 @@ void MainComponent::perform(int command, Context context)
         case cmdSaveAs:   if (stopped) saveProject(true); break;
         case cmdImport:   if (stopped) importAudio(); break;
         case cmdExport:   exportMix(); break;
+        case cmdBounce:   if (stopped) showBounce(); break;
         case cmdAudioSettings: showAudioSettings(); break;
         case cmdMidiSettings: showMidiSettings(); break;
         case cmdPlugins: showPluginManager(engine); break;
@@ -668,6 +731,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&)
             m.addItem(item(cmdSaveAs, "Save As...", stopped));
             m.addSeparator();
             m.addItem(item(cmdImport, "Import Audio...", stopped));
+            m.addItem(item(cmdBounce, "Bounce Tracks...", stopped));
             m.addItem(item(cmdExport, "Export Audio...", stopped));
             m.addSeparator();
             m.addItem(item(cmdAudioSettings, "Audio Settings..."));
@@ -890,6 +954,38 @@ void MainComponent::importAudio()
     });
 }
 
+void MainComponent::showBounce()
+{
+    if (project.getArrangement().isEmpty())
+    {
+        showError("Bounce Tracks", "There's nothing to bounce yet.");
+        return;
+    }
+    auto dialog = std::make_unique<BounceDialog>(engine, project);
+    dialog->onBounce = [safe = juce::Component::SafePointer<MainComponent>(this)](Project::BounceSettings settings)
+    {
+        // Once the dialog has closed.
+        juce::MessageManager::callAsync([safe, settings]
+        {
+            if (safe == nullptr)
+                return;
+            juce::String error;
+            if (!safe->project.bounce(settings, error))
+                safe->showError("Couldn't bounce", error);
+            safe->arrange->viewChanged();
+        });
+    };
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned(dialog.release());
+    options.componentToCentreAround = this;
+    options.dialogTitle = "Bounce Tracks";
+    options.dialogBackgroundColour = Theme::panel;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.launchAsync();
+}
+
 void MainComponent::exportMix()
 {
     if (engine.getState() != AudioEngine::State::Stopped)
@@ -1035,6 +1131,8 @@ void MainComponent::runDebugSnapshot(const juce::StringArray& args)
         }
         else if (args[i] == "--mixer" && !mixerVisible)
             toggleMixer();
+        else if (args[i] == "--panel-height" && i + 1 < args.size())   // after --mixer: the bottom panel, as if dragged
+            setPanelHeight(args[++i].getIntValue());
         else if (args[i] == "--midi" && i + 1 < args.size())   // --midi <track>: a MIDI track with notes, piano roll open
         {
             const int t = args[++i].getIntValue();
@@ -1155,6 +1253,8 @@ void MainComponent::runDebugSnapshot(const juce::StringArray& args)
         std::unique_ptr<juce::Component> dialog;
         if (settings)
             dialog = std::make_unique<AudioSettingsDialog>(engine);
+        else if (args.contains("--bounce"))
+            dialog = std::make_unique<BounceDialog>(engine, project);
         else if (midiSettings)
             dialog = std::make_unique<MidiSettingsDialog>(engine);
         if (dialog != nullptr)
@@ -1179,7 +1279,7 @@ void MainComponent::runDebugSnapshot(const juce::StringArray& args)
         if (auto* doc = dynamic_cast<juce::DocumentWindow*>(window); doc != nullptr && doc->getContentComponent() != nullptr)
         {
             // The window swaps its "Opening..." placeholder for the editor, so find the content when the time comes.
-            juce::Timer::callAfterDelay(800, [output, safeWindow = juce::Component::SafePointer<juce::DocumentWindow>(doc)]
+            juce::Timer::callAfterDelay(800, [output, args, safeWindow = juce::Component::SafePointer<juce::DocumentWindow>(doc)]
             {
                 auto* safe = safeWindow != nullptr ? safeWindow->getContentComponent() : nullptr;
                 if (safe == nullptr)
@@ -1187,6 +1287,9 @@ void MainComponent::runDebugSnapshot(const juce::StringArray& args)
                     juce::JUCEApplication::getInstance()->quit();
                     return;
                 }
+                // --window-width <w>: as if the window's side had been dragged.
+                if (const int i = args.indexOf("--window-width"); i >= 0 && i + 1 < args.size())
+                    safeWindow->setBoundsConstrained(safeWindow->getBounds().withWidth(args[i + 1].getIntValue()));
                 // The plugin's own view is native and doesn't draw into a snapshot; the 8track parts do.
                 auto image = safe->createComponentSnapshot(safe->getLocalBounds(), true, 2.0f);
                 output.deleteFile();

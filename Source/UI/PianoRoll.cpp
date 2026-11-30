@@ -322,6 +322,10 @@ void PianoRoll::paint(juce::Graphics& g)
 
 void PianoRoll::resized()
 {
+    // The top note stays put, unless that would leave empty space below the lowest one.
+    const int rows = juce::jlimit(1, 128, gridArea().getHeight() / kRowHeight);
+    topNote = juce::jlimit(rows - 1, 127, topNote);
+
     auto row = getLocalBounds().withHeight(kHeaderHeight);
     closeButton.setBounds(row.removeFromRight(76).reduced(4, 3));
     quantize.setBounds(row.removeFromRight(84).reduced(4, 3));

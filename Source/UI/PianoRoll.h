@@ -53,6 +53,7 @@ public:
     bool keyPressed(const juce::KeyPress&) override;
 
     static constexpr int kKeyboardWidth = 44, kHeaderHeight = 26, kRowHeight = 9, kExpressionHeight = 76;
+    static constexpr int kMinHeight = 200, kMaxHeight = kHeaderHeight + kExpressionHeight + 128 * kRowHeight;   // every note
 
 private:
     te::MidiClip* clip() const { return project.getMidiClip(clipId); }

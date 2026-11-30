@@ -6,6 +6,31 @@
 #include "PluginWindows.h"
 #include "TransportBar.h"
 
+/** The edge between the arrangement and the bottom panel: drag it to resize the panel,
+    double-click it for the usual height. */
+class PanelDivider : public juce::Component
+{
+public:
+    PanelDivider() { setMouseCursor(juce::MouseCursor::UpDownResizeCursor); }
+
+    std::function<int()> panelHeight;           // the panel's height now
+    std::function<void(int height)> onDrag;
+    std::function<void()> onDragEnd, onReset;
+
+    void paint(juce::Graphics&) override;
+    void mouseEnter(const juce::MouseEvent&) override { repaint(); }
+    void mouseExit(const juce::MouseEvent&) override { repaint(); }
+    void mouseDown(const juce::MouseEvent&) override { heightAtStart = panelHeight(); repaint(); }
+    void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseUp(const juce::MouseEvent& e) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override { onReset(); }
+
+    static constexpr int kThickness = 6;
+
+private:
+    int heightAtStart = 0;
+};
+
 class MainComponent : public juce::Component,
                       public juce::MenuBarModel,
                       public juce::KeyListener,
@@ -72,10 +97,18 @@ private:
     void openPianoRoll(juce::int64 clipId);
     void closePianoRoll();
 
+    /** The bottom panel's height: the piano roll and the mixer each keep their own, which is
+        remembered, and gives way while the window is too short for it. */
+    int& wantedPanelHeight() { return pianoRollVisible ? pianoRollHeight : mixerHeight; }
+    int limitPanelHeight(int height) const;
+    void setPanelHeight(int height);
+    void savePanelHeights();
+
     void confirmDiscard(std::function<void()> proceed);
     void saveProject(bool chooseLocation, std::function<void(bool saved)> then = {});
     void openProject();
     void importAudio();
+    void showBounce();
     void exportMix();
     void chooseExportFile(Project::ExportSettings);
     void showAudioSettings();
@@ -90,6 +123,7 @@ private:
     std::unique_ptr<TransportBar> transport;
     std::unique_ptr<MixerPanel> mixer;
     std::unique_ptr<PianoRoll> pianoRoll;   // replaces the mixer in the bottom panel while open
+    PanelDivider divider;
     std::unique_ptr<juce::MenuBarComponent> menuBar;   // non-mac only
     juce::TooltipWindow tooltips { this, 600 };
     std::shared_ptr<juce::FileChooser> chooser;
@@ -98,6 +132,7 @@ private:
 
     bool mixerVisible = false;
     bool pianoRollVisible = false;
+    int mixerHeight = MixerPanel::kHeight, pianoRollHeight = MixerPanel::kHeight;
     juce::Component::SafePointer<juce::Component> shortcutHost;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MainComponent)

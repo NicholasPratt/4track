@@ -5,12 +5,15 @@
 
 namespace
 {
+    /** Drawn larger or smaller to fill the window; a wider window has a longer scale. */
     class TunerPanel final : public juce::Component, private juce::Timer
     {
     public:
+        static constexpr int kWidth = 326, kHeight = 176;
+
         explicit TunerPanel(AudioEngine& audio) : engine(audio), capture(audio.getTracktion().getDeviceManager())
         {
-            setSize(326, 176);
+            setSize(kWidth, kHeight);
             timerCallback();
             startTimerHz(16);
         }
@@ -18,7 +21,10 @@ namespace
         void paint(juce::Graphics& g) override
         {
             g.fillAll(Theme::panel);
-            auto area = getLocalBounds().reduced(18, 10);
+            const float zoom = juce::jmin((float) getWidth() / kWidth, (float) getHeight() / kHeight);
+            g.addTransform(juce::AffineTransform::scale(zoom));
+            auto area = juce::Rectangle<int>(juce::roundToInt((float) getWidth() / zoom), juce::roundToInt((float) getHeight() / zoom));
+            area = area.withSizeKeepingCentre(area.getWidth(), kHeight).reduced(18, 10);
             g.setColour(Theme::textDim);
             g.setFont(Theme::font(12));
             g.drawText(status, area.removeFromTop(17), juce::Justification::centred, true);
@@ -55,7 +61,7 @@ namespace
 
             g.setColour(Theme::textDim);
             g.setFont(Theme::font(11));
-            g.drawText("−50", area, juce::Justification::centredLeft);
+            g.drawText(juce::String::fromUTF8("−50"), area, juce::Justification::centredLeft);
             g.drawText("0", area, juce::Justification::centred);
             g.drawText("+50", area, juce::Justification::centredRight);
         }
@@ -71,7 +77,7 @@ namespace
             capture.setChannels(channels);
             reading = capture.readPitch();
 
-            note = "—";
+            note = juce::String::fromUTF8("—");
             detail = "A4 = 440 Hz";
             if (engine.getDeviceManager().getCurrentAudioDevice() == nullptr)
                 status = "No audio device";
@@ -93,7 +99,7 @@ namespace
                 cents = 100 * (pitch - nearest);
                 note = juce::MidiMessage::getMidiNoteName(nearest, true, true, 4);
                 const int roundedCents = juce::roundToInt(cents);
-                detail = juce::String(reading->frequency, 1) + " Hz  ·  "
+                detail = juce::String(reading->frequency, 1) + juce::String::fromUTF8(" Hz  ·  ")
                     + (roundedCents > 0 ? "+" : "") + juce::String(roundedCents) + " cents";
             }
             repaint();
@@ -109,18 +115,24 @@ namespace
     class TunerWindow final : public juce::DocumentWindow
     {
     public:
-        TunerWindow(AudioEngine& engine, juce::Rectangle<int> anchor)
-            : DocumentWindow("Tuner", Theme::panel, closeButton)
+        TunerWindow(AudioEngine& audio, juce::Rectangle<int> anchor)
+            : DocumentWindow("Tuner", Theme::panel, closeButton), engine(audio)
         {
             setUsingNativeTitleBar(true);
             setAlwaysOnTop(true);
             setContentOwned(new TunerPanel(engine), true);
+            setResizable(true, false);
+            setResizeLimits(230, 124, 2000, 1200);
+            const auto size = juce::Rectangle<int>::fromString(settings().getValue("tunerSize"));
+            if (!size.isEmpty())
+                setSize(juce::jlimit(230, 2000, size.getWidth()), juce::jlimit(124, 1200, size.getHeight()));
             centreAroundComponent(nullptr, getWidth(), getHeight());
 
             const auto& displays = juce::Desktop::getInstance().getDisplays();
             if (const auto* display = displays.getDisplayForRect(anchor))
             {
                 const auto area = display->userBounds.toNearestInt();
+                setSize(juce::jmin(getWidth(), area.getWidth()), juce::jmin(getHeight(), area.getHeight() - 30));
                 const auto x = juce::jlimit(area.getX(), juce::jmax(area.getX(), area.getRight() - getWidth()),
                                             anchor.getCentreX() - getWidth() / 2);
                 const auto y = juce::jlimit(area.getY(), juce::jmax(area.getY(), area.getBottom() - getHeight()),
@@ -130,11 +142,25 @@ namespace
             setVisible(true);
         }
 
+        ~TunerWindow() override { saveSize(); }
+
         void closeButtonPressed() override
         {
+            saveSize();
             setVisible(false);
             clearContentComponent();
         }
+
+    private:
+        juce::PropertiesFile& settings() { return engine.getTracktion().getPropertyStorage().getPropertiesFile(); }
+
+        void saveSize()
+        {
+            if (getContentComponent() != nullptr)
+                settings().setValue("tunerSize", getLocalBounds().toString());
+        }
+
+        AudioEngine& engine;
     };
 }
 

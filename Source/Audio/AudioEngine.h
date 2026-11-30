@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 
 namespace te = tracktion;
 class MainOutputGate;
@@ -104,6 +105,29 @@ public:
     void setBus1FeedsBus2(bool);
     bool isBusReverbEnabled() const;
     void setBusReverbEnabled(bool);
+
+    // Bouncing: see Project::bounce.
+
+    /** While one of these exists, only these tracks are heard (muted or not), through the
+        buses they feed. Other tracks stay silent but still key the compressors and gates that
+        listen to them. Everything is put back afterwards, and none of it is undoable. */
+    class BounceScope
+    {
+    public:
+        BounceScope(AudioEngine&, const std::set<int>& sourceTracks);
+        ~BounceScope();
+    private:
+        AudioEngine& engine;
+        std::vector<std::function<void()>> restore;
+        JUCE_DECLARE_NON_COPYABLE(BounceScope)
+    };
+
+    /** Makes a track an audio track that plays its clips exactly as they are: no instrument,
+        inserts, EQ, automation or sends, unity fader, centred, straight to Main. Part of the
+        current undo transaction. */
+    void flattenTrack(int track);
+    /** Mutes or unmutes a track and takes it out of solo, in the current undo transaction. */
+    void setMuteUndoably(int track, bool muted);
 
     // Plugin inserts: VST3/AU effects on a track, after the EQ and before the fader.
     // Bus and master indices address the inserts before the corresponding fader.
@@ -325,6 +349,7 @@ private:
 
     void buildStrips();
     bool canAddInsert(int track, juce::String& error) const;
+    void clearLanes(int track, juce::UndoManager&);
     te::Plugin* placeInsert(int track, te::Plugin::Ptr);
     te::Plugin* placeInstrument(int track, te::Plugin::Ptr);
     int midiEffectsEnd(int track) const;   // index after the MIDI effects at the head of a track's chain
@@ -382,6 +407,7 @@ private:
     te::Engine engine;
     ChordPreview chordPreview;
     te::Edit* edit = nullptr;
+    bool bouncing = false;   // a BounceScope has changed the mixer: don't sync it to the UI
 
     std::array<TrackParams, kNumTracks> tracks;
     std::array<Strip, kNumTracks> strips;

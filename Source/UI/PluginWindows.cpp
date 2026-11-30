@@ -232,14 +232,17 @@ namespace
     };
 
     /** The window's content: the MIDI Learn strip above the plugin's editor. Follows the
-        editor's size, so plugins that resize themselves still fit. */
+        editor's size, so plugins that resize themselves still fit. 8track's own editors are
+        drawn larger or smaller to fit the window, at a size remembered for each effect. */
     class WindowContent : public juce::Component
     {
     public:
-        WindowContent(te::Plugin& plugin, std::unique_ptr<te::Plugin::EditorComponent> e) : editor(std::move(e))
+        WindowContent(te::Plugin& p, std::unique_ptr<te::Plugin::EditorComponent> e) : plugin(p), editor(std::move(e))
         {
             if (auto* effect = dynamic_cast<EffectPlugin*>(&plugin))
             {
+                scalable = true;
+                scale = savedScale = settings().getDoubleValue(scaleKey(), 1.0);
                 presets = std::make_unique<PresetBar>(*effect);
                 addAndMakeVisible(*presets);
             }
@@ -249,7 +252,26 @@ namespace
                 addAndMakeVisible(*bar);
             }
             addAndMakeVisible(*editor);
+            scale = limitScale(scale);
             fit();
+        }
+
+        ~WindowContent() override
+        {
+            if (scalable && userScaled && std::abs(scale - savedScale) > 0.005)
+                settings().setValue(scaleKey(), scale);
+        }
+
+        bool isScalable() const { return scalable; }
+
+        /** The size nearest this one that keeps the editor's shape, following whichever of the
+            width and height is being dragged. */
+        juce::Point<int> scaledSize(juce::Point<int> wanted)
+        {
+            const double fromWidth = wanted.x / (double) editor->getWidth();
+            const double fromHeight = (wanted.y - barHeight()) / (double) editor->getHeight();
+            userScaled = true;
+            return sizeAt(limitScale(std::abs(fromWidth - scale) > std::abs(fromHeight - scale) ? fromWidth : fromHeight));
         }
 
         te::Plugin::EditorComponent& getEditor() { return *editor; }
@@ -261,13 +283,23 @@ namespace
                 presets->setBounds(r.removeFromTop(PresetBar::kHeight));
             if (bar != nullptr)
                 bar->setBounds(r.removeFromTop(MidiLearnBar::kHeight));
-            if (!fitting)
+            if (scalable)
+            {
+                if (!fitting)
+                {
+                    const juce::ScopedValueSetter<bool> guard(fitting, true);
+                    scale = juce::jmax(0.1, juce::jmin(r.getWidth() / (double) editor->getWidth(),
+                                                       r.getHeight() / (double) editor->getHeight()));
+                    placeEditor();
+                }
+            }
+            else if (!fitting)
                 editor->setBounds(editor->allowWindowResizing() ? r : r.withSize(editor->getWidth(), editor->getHeight()));
         }
 
         void childBoundsChanged(juce::Component* child) override
         {
-            if (child == editor.get())
+            if (child == editor.get() && !(scalable && fitting))
                 fit();
         }
 
@@ -275,15 +307,79 @@ namespace
         void fit()
         {
             const juce::ScopedValueSetter<bool> guard(fitting, true);
-            const int barHeight = (bar != nullptr ? MidiLearnBar::kHeight : 0) + (presets != nullptr ? PresetBar::kHeight : 0);
-            editor->setTopLeftPosition(0, barHeight);
-            setSize(juce::jmax(bar != nullptr ? 380 : 8, editor->getWidth()), editor->getHeight() + barHeight);
+            if (scalable)
+                placeEditor();
+            else
+                editor->setTopLeftPosition(0, barHeight());
+            const auto size = sizeAt(scale);
+            setSize(size.x, size.y);
         }
+
+        void placeEditor()
+        {
+            editor->setTopLeftPosition(0, 0);
+            editor->setTransform(juce::AffineTransform::scale((float) scale).translated(0.0f, (float) barHeight()));
+        }
+
+        int barHeight() const
+        {
+            return (bar != nullptr ? MidiLearnBar::kHeight : 0) + (presets != nullptr ? PresetBar::kHeight : 0);
+        }
+
+        juce::Point<int> sizeAt(double s) const
+        {
+            return { juce::jmax(bar != nullptr ? 380 : 8, juce::roundToInt(editor->getWidth() * s)),
+                     juce::roundToInt(editor->getHeight() * s) + barHeight() };
+        }
+
+        /** Between readable and the screen's size. */
+        double limitScale(double s) const
+        {
+            double most = 3.0;
+            if (const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect(getScreenBounds()))
+            {
+                const auto area = display->userBounds.toNearestInt();
+                most = juce::jmin(most, area.getWidth() / (double) editor->getWidth(),
+                                  (area.getHeight() - barHeight() - 30) / (double) editor->getHeight());
+            }
+            return juce::jlimit(0.6, juce::jmax(0.6, most), s);
+        }
+
+        juce::PropertiesFile& settings() const { return plugin.engine.getPropertyStorage().getPropertiesFile(); }
+        juce::String scaleKey() const { return "windowScale_" + plugin.getPluginType(); }
 
         std::unique_ptr<PresetBar> presets;
         std::unique_ptr<MidiLearnBar> bar;
+        te::Plugin& plugin;
         std::unique_ptr<te::Plugin::EditorComponent> editor;
-        bool fitting = false;
+        bool fitting = false, scalable = false, userScaled = false;
+        double scale = 1.0, savedScale = 1.0;
+    };
+
+    /** Keeps the shape of 8track's own editors while their window is resized. */
+    struct ScaledWindowConstrainer final : juce::ComponentBoundsConstrainer
+    {
+        std::function<WindowContent*()> content;
+        std::function<juce::BorderSize<int>()> frame;
+
+        void checkBounds(juce::Rectangle<int>& bounds, const juce::Rectangle<int>& old, const juce::Rectangle<int>& limits,
+                         bool top, bool left, bool bottom, bool right) override
+        {
+            if (auto* c = content(); c != nullptr && c->isScalable()
+                && (bounds.getWidth() != old.getWidth() || bounds.getHeight() != old.getHeight()))
+            {
+                const auto border = frame();
+                const auto inner = border.subtractedFrom(bounds);
+                const auto size = c->scaledSize({ inner.getWidth(), inner.getHeight() });
+                bounds.setSize(size.x + border.getLeftAndRight(), size.y + border.getTopAndBottom());
+                if (left)
+                    bounds.setX(old.getRight() - bounds.getWidth());
+                if (top)
+                    bounds.setY(old.getBottom() - bounds.getHeight());
+                return;
+            }
+            ComponentBoundsConstrainer::checkBounds(bounds, old, limits, top, left, bottom, right);
+        }
     };
 
     class PluginWindow final : public juce::DocumentWindow, private juce::Timer
@@ -293,7 +389,16 @@ namespace
             : DocumentWindow(windowTitle(p), Theme::panel, DocumentWindow::closeButton), plugin(p)
         {
             setUsingNativeTitleBar(true);
-            getConstrainer()->setMinimumOnscreenAmounts(80, 80, 80, 80);
+            constrainer.content = [this] { return dynamic_cast<WindowContent*>(getContentComponent()); };
+            constrainer.frame = [this]
+            {
+                if (auto* peer = getPeer())
+                    if (const auto size = peer->getFrameSizeIfPresent())
+                        return juce::BorderSize<int>(*size);
+                return juce::BorderSize<int>();
+            };
+            constrainer.setMinimumOnscreenAmounts(80, 80, 80, 80);
+            setConstrainer(&constrainer);
             // Floats above the main window until closed: but only while 8track is the active app
             // and no dialog is up, so it never covers other apps or an alert.
             floating.tick = [this]
@@ -321,6 +426,7 @@ namespace
             trackBounds = false;
             plugin.edit.flushPluginStateIfNeeded(plugin);
             clearContentComponent();
+            removeFromDesktop();   // while the constrainer its peer uses still exists
         }
 
         void recreateEditorAsync()
@@ -388,9 +494,10 @@ namespace
                     return;
                 }
 
-                const bool resizable = editor->allowWindowResizing();
-                setContentOwned(new WindowContent(plugin, std::move(editor)), true);
-                setResizable(resizable, false);
+                const bool editorResizes = editor->allowWindowResizing();
+                auto* content = new WindowContent(plugin, std::move(editor));
+                setContentOwned(content, true);
+                setResizable(editorResizes || content->isScalable(), false);
                 ensureOnScreen();
             }
         }
@@ -447,6 +554,7 @@ namespace
         float getDesktopScaleFactor() const override { return 1.0f; }
 
         te::Plugin& plugin;
+        ScaledWindowConstrainer constrainer;
         bool trackBounds = false;
         bool showPatternsWhenReady = false;
         struct Floating : juce::Timer

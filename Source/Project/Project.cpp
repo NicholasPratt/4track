@@ -524,6 +524,29 @@ namespace
     }
 }
 
+namespace
+{
+    /** The end of the last thing louder than -100 dB in an audio file, in samples. */
+    juce::int64 lastAudibleSample(const juce::File& file, te::AudioFileFormatManager& formats)
+    {
+        const std::unique_ptr<juce::AudioFormatReader> reader(formats.readFormatManager.createReaderFor(file));
+        if (reader == nullptr)
+            return std::numeric_limits<juce::int64>::max() / 2;
+        juce::AudioBuffer<float> block(2, 32768);
+        for (auto blockEnd = reader->lengthInSamples; blockEnd > 0;)
+        {
+            const int count = (int) juce::jmin<juce::int64>(block.getNumSamples(), blockEnd);
+            block.clear();
+            reader->read(&block, 0, count, blockEnd - count, true, true);
+            for (int i = count; --i >= 0;)
+                if (std::abs(block.getSample(0, i)) > 1.0e-5f || std::abs(block.getSample(1, i)) > 1.0e-5f)
+                    return blockEnd - count + i + 1;
+            blockEnd -= count;
+        }
+        return 0;
+    }
+}
+
 void Project::background(const juce::String& message, const std::function<void()>& work)
 {
     if (runInBackground)
@@ -1550,6 +1573,125 @@ bool Project::exportMix(const juce::File& file, const ExportSettings& settings, 
         return false;
     }
 
+    return true;
+}
+
+juce::String Project::whyCannotBounce(const BounceSettings& settings) const
+{
+    if (engine.getState() == AudioEngine::State::Recording)
+        return "Stop recording before bouncing.";
+    if (!juce::isPositiveAndBelow(settings.destination, kNumTracks))
+        return "Choose a track to bounce to.";
+    bool anyClips = false;
+    for (const int t : settings.sources)
+    {
+        if (!juce::isPositiveAndBelow(t, kNumTracks))
+            return "Choose the tracks to bounce.";
+        if (arrangement.tracks[(size_t) t].empty())
+            continue;
+        anyClips = true;
+        const auto& params = engine.getTrack(t);
+        if (!params.midi.load())
+            continue;
+        const auto routing = engine.getMidiRouting(t);
+        if (routing.output.isNotEmpty() && routing.replaceInstrument)
+            return params.name + " plays through MIDI hardware. Record it onto an audio track to bounce it.";
+        if (engine.getInstrument(t) == nullptr)
+            return params.name + " has no instrument, so there's nothing to bounce.";
+    }
+    return anyClips ? juce::String() : juce::String("Choose at least one track with something on it.");
+}
+
+bool Project::bounce(const BounceSettings& settings, juce::String& error)
+{
+    error = whyCannotBounce(settings);
+    if (error.isNotEmpty() || edit == nullptr || !prepareFolder(error))
+        return false;
+
+    engine.stop();
+    engine.syncNow();
+
+    juce::int64 start = std::numeric_limits<juce::int64>::max(), end = 0;
+    for (const int t : settings.sources)
+        for (auto& c : arrangement.tracks[(size_t) t])
+        {
+            start = juce::jmin(start, c.start);
+            end = juce::jmax(end, c.end());
+        }
+
+    // 32-bit float, so a bounce that goes over 0 dB doesn't clip. The tail is a fixed length
+    // (a delay's repeats have silence between them) and the silence is trimmed from the clip.
+    constexpr double kTailSeconds = 10.0;
+    const auto file = getAudioFolder().getNonexistentChildFile("Bounce", ".wav", false);
+    juce::WavAudioFormat wavFormat;
+    te::Renderer::Parameters render(*edit);
+    render.destFile = file;
+    render.audioFormat = &wavFormat;
+    render.bitDepth = 32;
+    render.sampleRateForAudio = engine.getSampleRate();
+    render.blockSizeForAudio = edit->engine.getDeviceManager().getBlockSize();
+    render.time = { engine.toTime(start), engine.toTime(end) + te::TimeDuration::fromSeconds(kTailSeconds) };
+    render.useMasterPlugins = false;
+    render.canRenderInMono = false;
+    {
+        const juce::ScopedValueSetter<bool> notAnEdit(settingUp, true);
+        const AudioEngine::BounceScope scope(engine, settings.sources);
+        const auto allTracks = te::getAllTracks(*edit);
+        render.tracksToDo = te::toBitSet(allTracks);
+        te::Track::Array tracks;
+        for (auto* track : allTracks)
+            tracks.add(track);
+        const te::Renderer::ScopedClipSlotDisabler slotDisabler(*edit, tracks);
+        if (te::Renderer::renderToFile("Bouncing...", render) == juce::File())
+        {
+            file.deleteFile();
+            error = "Couldn't render the bounce.";
+            return false;
+        }
+    }
+
+    Clip bounced;
+    bounced.file = file;
+    bounced.start = start;
+    bounced.sourceLength = fileLength(file);
+    if (bounced.sourceLength <= 0)
+    {
+        file.deleteFile();
+        error = "Couldn't render the bounce.";
+        return false;
+    }
+    juce::int64 lastAudible = 0;
+    background("Bouncing...", [&] { lastAudible = lastAudibleSample(file, engine.getTracktion().getAudioFileFormatManager()); });
+    bounced.length = juce::jlimit(juce::jmin(end - start, bounced.sourceLength), bounced.sourceLength,
+                                  lastAudible + Arrangement::kEdgeFade);
+    if (bounced.length > end - start)
+        bounced.fadeOut = Arrangement::kEdgeFade;
+
+    Arrangement next = arrangement;
+    next.tracks[(size_t) settings.destination].clear();
+    if (settings.after == BounceSettings::After::clear)
+        for (const int t : settings.sources)
+            next.tracks[(size_t) t].clear();
+    next.insertClip(settings.destination, bounced);
+
+    auto& um = edit->getUndoManager();
+    um.beginNewTransaction("Bounce");
+    engine.flattenTrack(settings.destination);
+    if (settings.after == BounceSettings::After::mute)
+        for (const int t : settings.sources)
+            if (t != settings.destination && !arrangement.tracks[(size_t) t].empty())
+                engine.setMuteUndoably(t, true);
+    // Other tracks still soloed would hide the result.
+    for (int t = 0; t < kNumTracks; ++t)
+        if (engine.getTrack(t).solo.load())
+            engine.setMuteUndoably(t, t == settings.destination ? false : engine.getAudioTrack(t)->isMuted(false));
+    writeToEdit(next);
+    um.beginNewTransaction();
+    engine.syncNow();
+    dirty = true;
+    rebuild();
+    if (onChanged)
+        onChanged();
     return true;
 }
 
