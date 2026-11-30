@@ -26,8 +26,9 @@
       drop audio files        import them at the drop point
       double-click            on a MIDI clip: edit its notes; on an empty MIDI lane: add a one-bar clip
 
-    Automation lanes (the A button in a track's header opens them) are rows under the
-    track's clips, one control each. A knob's lane is a curve with the knob's taper: click
+    The A button in a track's header opens a row under the track's clips, as tall as they
+    are. It shows one of the track's automation lanes at a time; the tabs in the header
+    choose which. Each lane has one control. A knob's lane is a curve with the knob's taper: click
     to add a point, drag to move it, double-click to delete it. A control with states (a
     filter type, a switch) is a row of named blocks that only ever holds one state: click a
     block to choose its state (for the whole block, or from where you clicked), drag a
@@ -43,10 +44,11 @@ class TrackLanes : public juce::Component,
 public:
     TrackLanes(AudioEngine&, Project&, TimelineView&);
 
-    static constexpr int kTrackHeight = 84;   // the clips; open automation lanes add rows below
+    static constexpr int kTrackHeight = 84;   // the clips; an open automation lane adds a row below
+    static constexpr int kLaneHeight = kTrackHeight;   // the automation lane's row
     int scrollY = 0;
     int getContentHeight() const;
-    /** A track's top and height in the content (not scrolled), including open lanes. */
+    /** A track's top and height in the content (not scrolled), including an open lane. */
     int trackTop(int track) const;
     int trackHeight(int track) const;
     int trackAtY(float y) const;
@@ -115,8 +117,8 @@ private:
     void paintNotes(juce::Graphics&, const Clip&, juce::Rectangle<float> area, juce::Colour);
 
     // Automation lanes
-    juce::Rectangle<float> laneRow(int track, int lane) const;    // the whole row
-    juce::Rectangle<float> laneArea(int track, int lane) const;   // where the curve is drawn
+    juce::Rectangle<float> laneRow(int track) const;    // the whole row
+    juce::Rectangle<float> laneArea(int track) const;   // where the curve is drawn
     float yForValue(const Automation::Shape&, float value, juce::Rectangle<float> area) const;
     float valueAtY(const Automation::Shape&, float y, juce::Rectangle<float> area) const;
     int automationPointAt(const te::AutomatableParameter&, const Automation::Shape&, juce::Rectangle<float>, juce::Point<float>) const;

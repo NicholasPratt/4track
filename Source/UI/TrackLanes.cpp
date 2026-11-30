@@ -33,7 +33,7 @@ juce::int64 TrackLanes::snapped(juce::int64 s, const juce::ModifierKeys& mods) c
 
 int TrackLanes::trackHeight(int track) const
 {
-    return kTrackHeight + (engine.areLanesOpen(track) ? AudioEngine::kAutomationLanes * AutomationMenus::kLaneHeight : 0);
+    return kTrackHeight + (engine.areLanesOpen(track) ? kLaneHeight : 0);
 }
 
 int TrackLanes::trackTop(int track) const
@@ -64,9 +64,7 @@ int TrackLanes::laneAtY(int track, float y) const
     if (!engine.areLanesOpen(track))
         return -1;
     const float inTrack = y + (float) scrollY - (float) trackTop(track) - (float) kTrackHeight;
-    if (inTrack < 0.0f)
-        return -1;
-    return juce::jlimit(0, AudioEngine::kAutomationLanes - 1, (int) (inTrack / (float) AutomationMenus::kLaneHeight));
+    return inTrack < 0.0f ? -1 : engine.getShownLane(track);
 }
 
 juce::Rectangle<float> TrackLanes::clipRect(const Clip& c, int track) const
@@ -171,8 +169,7 @@ void TrackLanes::paint(juce::Graphics& g)
 
     for (int t = 0; t < kNumTracks; ++t)
         if (engine.areLanesOpen(t))
-            for (int lane = 0; lane < AudioEngine::kAutomationLanes; ++lane)
-                paintLane(g, t, lane);
+            paintLane(g, t, engine.getShownLane(t));
 
     if (midiDropPreview)
     {
@@ -464,7 +461,7 @@ void TrackLanes::mouseMove(const juce::MouseEvent& e)
             if (shape.states)
                 cursor = boundaryAt(*param, e.position.x) > 0 ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::PointingHandCursor;
             else
-                cursor = automationPointAt(*param, shape, laneArea(track, lane), e.position) >= 0 ? juce::MouseCursor::DraggingHandCursor
+                cursor = automationPointAt(*param, shape, laneArea(track), e.position) >= 0 ? juce::MouseCursor::DraggingHandCursor
                                                                                                   : juce::MouseCursor::CrosshairCursor;
         }
         setMouseCursor(cursor);
@@ -665,7 +662,7 @@ void TrackLanes::mouseDrag(const juce::MouseEvent& e)
             if (autoDrag.index < 0 || autoDrag.index >= curve.getNumPoints())
                 return;
             const auto shape = Automation::shapeOf(param);
-            const float value = shape.snap(valueAtY(shape, e.position.y, laneArea(autoDrag.track, autoDrag.lane)));
+            const float value = shape.snap(valueAtY(shape, e.position.y, laneArea(autoDrag.track)));
             autoDrag.index = curve.movePoint(param, autoDrag.index, time, value, false, &um);
         }
         project.markDirty();
@@ -968,7 +965,7 @@ void TrackLanes::mouseDoubleClick(const juce::MouseEvent& e)
                 project.markDirty();
             }
         }
-        else if (const int i = automationPointAt(*param, shape, laneArea(track, lane), e.position); i >= 0)
+        else if (const int i = automationPointAt(*param, shape, laneArea(track), e.position); i >= 0)
         {
             // mouseDown already added a point if the click missed one; a double-click on a point removes it.
             um.beginNewTransaction("Delete automation point");
@@ -1007,15 +1004,15 @@ void TrackLanes::mouseDoubleClick(const juce::MouseEvent& e)
 }
 
 //==============================================================================
-juce::Rectangle<float> TrackLanes::laneRow(int track, int lane) const
+juce::Rectangle<float> TrackLanes::laneRow(int track) const
 {
-    const float y = (float) (trackTop(track) - scrollY + kTrackHeight + lane * AutomationMenus::kLaneHeight);
-    return { 0.0f, y, (float) getWidth(), (float) AutomationMenus::kLaneHeight };
+    const float y = (float) (trackTop(track) - scrollY + kTrackHeight);
+    return { 0.0f, y, (float) getWidth(), (float) kLaneHeight };
 }
 
-juce::Rectangle<float> TrackLanes::laneArea(int track, int lane) const
+juce::Rectangle<float> TrackLanes::laneArea(int track) const
 {
-    return laneRow(track, lane).reduced(0.0f, 6.0f);
+    return laneRow(track).reduced(0.0f, 6.0f);
 }
 
 float TrackLanes::yForValue(const Automation::Shape& shape, float value, juce::Rectangle<float> area) const
@@ -1066,7 +1063,7 @@ namespace
 
 void TrackLanes::paintLane(juce::Graphics& g, int track, int lane)
 {
-    const auto row = laneRow(track, lane);
+    const auto row = laneRow(track);
     if (row.getBottom() < 0.0f || row.getY() > (float) getHeight())
         return;
     g.setColour(Theme::bg.withAlpha(0.35f));
@@ -1085,7 +1082,7 @@ void TrackLanes::paintLane(juce::Graphics& g, int track, int lane)
     }
 
     const auto shape = Automation::shapeOf(*param);
-    const auto area = laneArea(track, lane);
+    const auto area = laneArea(track);
     if (shape.states)
         paintBlocks(g, *param, shape, area);
     else
@@ -1256,7 +1253,7 @@ void TrackLanes::laneMouseDown(const juce::MouseEvent& e, int track, int lane)
     }
 
     um.beginNewTransaction("Edit automation");
-    const auto area = laneArea(track, lane);
+    const auto area = laneArea(track);
     int index = automationPointAt(*param, shape, area, e.position);
     if (index < 0)
     {
@@ -1333,7 +1330,7 @@ void TrackLanes::showLaneMenu(int track, int lane)
     menu.addItem(2, "Clear Automation", param != nullptr && param->hasAutomationPoints());
     menu.addItem(3, "Empty This Lane");
     menu.addSeparator();
-    menu.addItem(4, "Hide Lanes");
+    menu.addItem(4, "Hide Automation Lanes");
     menu.showMenuAsync(juce::PopupMenu::Options(),
                        [safe = juce::Component::SafePointer<TrackLanes>(this), track, lane](int result)
     {

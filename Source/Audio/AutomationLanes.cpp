@@ -162,6 +162,7 @@ namespace
         return ids[(size_t) lane];
     }
     const juce::Identifier lanesOpenProperty { "eightTrackLanesOpen" };
+    const juce::Identifier shownLaneProperty { "eightTrackShownLane" };
 }
 
 juce::String AudioEngine::getLaneKey(int track, int lane) const
@@ -217,12 +218,25 @@ void AudioEngine::setLanesOpen(int track, bool open)
         t->state.setProperty(lanesOpenProperty, open, nullptr);
 }
 
+int AudioEngine::getShownLane(int track) const
+{
+    auto* t = getAudioTrack(track);
+    return t != nullptr ? juce::jlimit(0, kAutomationLanes - 1, (int) t->state[shownLaneProperty]) : 0;
+}
+
+void AudioEngine::setShownLane(int track, int lane)
+{
+    auto* t = juce::isPositiveAndBelow(lane, kAutomationLanes) ? getAudioTrack(track) : nullptr;
+    if (t != nullptr)
+        t->state.setProperty(shownLaneProperty, lane, nullptr);
+}
+
 void AudioEngine::adoptAutomation(int track)
 {
     auto* t = getAudioTrack(track);
     if (t == nullptr)
         return;
-    bool adopted = false;
+    int firstAdopted = -1;
     for (auto& target : getAutomationTargets(track))
     {
         if (!target.param->hasAutomationPoints() || findLane(track, target.key) >= 0)
@@ -231,10 +245,15 @@ void AudioEngine::adoptAutomation(int track)
             if (getLaneTarget(track, lane) == nullptr)
             {
                 t->state.setProperty(laneProperty(lane), target.key, nullptr);
-                adopted = true;
+                if (firstAdopted < 0)
+                    firstAdopted = lane;
                 break;
             }
     }
-    if (adopted)
+    if (firstAdopted >= 0)
+    {
         setLanesOpen(track, true);
+        if (getLaneTarget(track, getShownLane(track)) == nullptr)
+            setShownLane(track, firstAdopted);
+    }
 }

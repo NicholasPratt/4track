@@ -4491,9 +4491,29 @@ public:
                 filter->resonance->getCurve().addPoint(te::TimePosition(), 0.5f, 0.0f, &um);
                 const auto resonanceKey = keyOf(filter->resonance);
                 engine.setLanesOpen(1, false);
+                engine.setShownLane(1, 3);
+                expectEquals(engine.getShownLane(1), 3);
+                engine.setShownLane(1, AudioEngine::kAutomationLanes);
+                expectEquals(engine.getShownLane(1), 3, "there's no such lane to show");
+                {
+                    TimelineView view;
+                    TrackLanes lanes(engine, project, view);
+                    const int top = lanes.trackTop(1);
+                    const float inRow = (float) (top + TrackLanes::kTrackHeight + TrackLanes::kLaneHeight / 2);
+                    expectEquals(lanes.trackHeight(1), TrackLanes::kTrackHeight, "closed");
+                    engine.setLanesOpen(1, true);
+                    expectEquals(lanes.trackHeight(1), 2 * TrackLanes::kTrackHeight, "one row, as tall as the clips");
+                    expectEquals(lanes.laneAtY(1, inRow), 3, "the row is the shown lane");
+                    expectEquals(lanes.laneAtY(1, (float) top + 10.0f), -1, "above it are the clips");
+                    engine.setShownLane(1, 0);
+                    expectEquals(lanes.laneAtY(1, inRow), 0);
+                    engine.setShownLane(1, 3);
+                    engine.setLanesOpen(1, false);
+                }
                 engine.adoptAutomation(1);
                 expect(engine.findLane(1, resonanceKey) >= 0 && engine.findLane(1, modeKey) >= 0, "automated controls get lanes");
                 expect(engine.areLanesOpen(1), "and the lanes open to show them");
+                expect(engine.getLaneTarget(1, engine.getShownLane(1)) != nullptr, "on one that has automation");
                 engine.removeInsert(*plugin);
             }
 

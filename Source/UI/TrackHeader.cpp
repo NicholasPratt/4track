@@ -89,7 +89,7 @@ TrackHeader::TrackHeader(AudioEngine& e, Project& pr, int trackIndex)
         edited();
     };
 
-    automation.setTooltip("Automation lanes: show or hide this track's four lanes. Click a lane's name to choose what it controls,\n"
+    automation.setTooltip("Automation lanes: show or hide this track's lanes. Click a lane's name to show it, and again to choose what it controls,\n"
                           "or right-click a control in an effect window and choose Add to Track Automation");
     automation.onClick = [this] { toggleLanes(); };
     for (int lane = 0; lane < AudioEngine::kAutomationLanes; ++lane)
@@ -365,35 +365,67 @@ void TrackHeader::toggleLanes()
 
 void TrackHeader::LaneLabel::paint(juce::Graphics& g)
 {
+    auto& engine = header.engine;
+    const auto colour = juce::Colour(0xfff2b84b);
+    const bool isShown = engine.getShownLane(header.index) == lane;
     auto r = getLocalBounds();
-    g.setColour(Theme::bg.withAlpha(0.35f));
+    g.setColour(isShown ? Theme::control : Theme::bg.withAlpha(0.35f));
     g.fillRect(r);
     g.setColour(Theme::bg);
     g.drawHorizontalLine(0, 0.0f, (float) getWidth());
+    if (isShown)
+    {
+        g.setColour(colour);
+        g.fillRect(r.removeFromRight(3).withTrimmedTop(1));
+    }
 
-    r = r.reduced(6, 3);
-    const auto colour = juce::Colour(0xfff2b84b);
+    r = r.reduced(6, 0);
+    auto* param = engine.getLaneTarget(header.index, lane);
+    const auto title = AutomationMenus::laneTitle(engine, header.index, lane);
+    const bool automated = param != nullptr && param->hasAutomationPoints();
     g.setFont(Theme::font(11.0f, true));
-    g.setColour(colour.withAlpha(0.8f));
+    g.setColour(colour.withAlpha(automated ? 1.0f : 0.5f));
     g.drawText(juce::String(lane + 1), r.removeFromLeft(12), juce::Justification::centredLeft);
 
-    auto* param = header.engine.getLaneTarget(header.index, lane);
-    const auto title = AutomationMenus::laneTitle(header.engine, header.index, lane);
-    auto top = r.removeFromTop(r.getHeight() / 2);
-    g.setColour(title.isEmpty() ? Theme::textDim : Theme::text);
-    g.drawText((title.isEmpty() ? juce::String("Empty: click to choose") : title) + juce::String::fromUTF8(" \xe2\x96\xbe"),
-               top, juce::Justification::centredLeft, true);
     if (param != nullptr)
     {
         g.setFont(Theme::font(11.0f));
-        g.setColour(colour);
-        g.drawText(param->getCurrentValueAsString(), r, juce::Justification::centredLeft, true);
+        g.setColour(colour.withAlpha(isShown ? 1.0f : 0.6f));
+        g.drawText(param->getCurrentValueAsString(), r.removeFromRight(66), juce::Justification::centredRight, true);
+        r.removeFromRight(4);
+    }
+    g.setFont(Theme::font(11.0f, isShown));
+    g.setColour(title.isEmpty() || !isShown ? Theme::textDim : Theme::text);
+    const auto text = title.isNotEmpty() ? title : juce::String(isShown ? "Empty: click to choose" : "Empty");
+    if (isShown)
+    {
+        const juce::String arrow = juce::String::fromUTF8(" \xe2\x96\xbe");   // it opens the menu of controls
+        const int arrowWidth = 14;
+        const int w = juce::jmin(r.getWidth() - arrowWidth,
+                                 (int) std::ceil(juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), text)) + 1);
+        g.drawText(text, r.removeFromLeft(w), juce::Justification::centredLeft, true);
+        g.drawText(arrow, r.removeFromLeft(arrowWidth), juce::Justification::centredLeft, false);
+    }
+    else
+    {
+        g.drawText(text, r, juce::Justification::centredLeft, true);
     }
 }
 
-void TrackHeader::LaneLabel::mouseDown(const juce::MouseEvent&)
+void TrackHeader::LaneLabel::mouseDown(const juce::MouseEvent& e)
 {
-    AutomationMenus::chooseLaneTarget(header.engine, header.project, header.index, lane, this);
+    if (header.onClicked)
+        header.onClicked();
+    const bool wasShown = header.engine.getShownLane(header.index) == lane;
+    if (!wasShown)
+    {
+        header.engine.setShownLane(header.index, lane);
+        header.styleAutomationButton();   // repaints the tabs
+        if (header.onChanged)
+            header.onChanged();
+    }
+    if (wasShown || e.mods.isPopupMenu())
+        AutomationMenus::chooseLaneTarget(header.engine, header.project, header.index, lane, this);
 }
 
 void TrackHeader::styleAutomationButton()
@@ -501,7 +533,7 @@ void TrackHeader::resized()
     auto all = getLocalBounds();
     auto lanesArea = all.withTrimmedTop(TrackLanes::kTrackHeight).withTrimmedLeft(4);
     for (auto& label : laneLabels)
-        label->setBounds(lanesArea.removeFromTop(AutomationMenus::kLaneHeight));
+        label->setBounds(lanesArea.removeFromTop(TrackLanes::kLaneHeight / AudioEngine::kAutomationLanes));
 
     auto r = all.withHeight(TrackLanes::kTrackHeight).withTrimmedLeft(10).withTrimmedRight(8).withTrimmedTop(5).withTrimmedBottom(4);
 

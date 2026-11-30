@@ -11,8 +11,6 @@
 */
 namespace AutomationMenus
 {
-    inline constexpr int kLaneHeight = 40;   // one lane row under a track's clips
-
     /** "Filter · Cutoff", "Volume"; empty for an empty lane. */
     juce::String laneTitle(AudioEngine&, int track, int lane);
     /** The track (0-7) a control belongs to, or -1 (a bus, Main, or not in the song). */

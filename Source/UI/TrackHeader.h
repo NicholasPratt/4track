@@ -57,7 +57,8 @@ private:
     juce::Slider volume, pan;
     LevelMeter meter { false };
 
-    /** A lane's name beside its row: what it controls and its value now. Click to choose. */
+    /** A lane's tab beside the automation row: what it controls and its value now. Click to
+        show the lane; click the shown one to choose its control. */
     struct LaneLabel : juce::Component
     {
         LaneLabel(TrackHeader& h, int l) : header(h), lane(l) {}

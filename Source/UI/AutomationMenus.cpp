@@ -41,7 +41,10 @@ void AutomationMenus::assign(AudioEngine& engine, Project& project, int track, i
     {
         engine.setLane(track, lane, key);
         if (key.isNotEmpty())
+        {
             engine.setLanesOpen(track, true);
+            engine.setShownLane(track, lane);
+        }
         project.markDirty();
     };
 
