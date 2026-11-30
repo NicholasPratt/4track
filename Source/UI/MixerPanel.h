@@ -15,14 +15,16 @@ private:
 };
 
 /** A track's plugin inserts: click an empty slot to add a plugin, click a plugin to
-    open its editor, click its power button to bypass it (or turn it back on), right-click
-    it to bypass or remove it. */
+    open its editor, click its power button to bypass it (or turn it back on), drag it up or
+    down to change the order, right-click it to bypass, move or remove it. */
 class InsertSlots : public juce::Component
 {
 public:
     InsertSlots(AudioEngine&, Project&, int trackIndex);
     void refresh();
     void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
 
     static constexpr int kSlotHeight = 16, kGap = 2;
@@ -36,11 +38,14 @@ private:
     void toggleBypass(te::Plugin&);
     void showAddMenu();
     void showPluginMenu(te::Plugin&);
+    void move(int from, int to);
+    void endDrag();
 
     AudioEngine& engine;
     Project& project;
     const int index;
     std::vector<Slot> slots;
+    int dragFrom = -1, dragTo = -1;   // the slot being dragged and where it would go; dragTo is -1 until it's dragged
 };
 
 class ChannelStrip : public juce::Component
@@ -80,13 +85,15 @@ public:
 
 private:
     AudioEngine& engine;
+    Project& project;
     OutputParams& params;
-    const bool bus1;
+    const bool isBus, bus1;
     const juce::String name;
     const juce::Colour colour;
     Knob room { "ROOM", Theme::monitor }, damping { "DAMP", Theme::monitor }, wet { "WET", Theme::monitor };
     juce::TextButton reverb { "Reverb" }, toMain { "Main" }, toBus2 { "Bus 2" };
     InsertSlots inserts;
+    juce::TextButton mute { "M" }, solo { "S" };   // the buses
     juce::Slider fader;
     juce::Label faderValue;
     LevelMeter meter { true, true };

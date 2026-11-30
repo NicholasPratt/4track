@@ -23,12 +23,14 @@ public:
     int getNumOutputChannelsGivenInputs(int channels) override { return channels; }
 
     bool isOpen() const { return open.load(std::memory_order_relaxed); }
+    /** Silences the output while a bus is soloed. Not part of the song: the engine keeps it up to date. */
+    void setCutBySolo(bool cut) { cutBySolo.store(cut, std::memory_order_relaxed); }
     void setOpen(bool shouldOpen) { state.setProperty(openProperty, shouldOpen, getUndoManager()); }
 
     void initialise(const te::PluginInitialisationInfo& info) override
     {
         gain.reset(info.sampleRate, 0.005);
-        gain.setCurrentAndTargetValue(isOpen() ? 1.0f : 0.0f);
+        gain.setCurrentAndTargetValue(isHeard() ? 1.0f : 0.0f);
     }
 
     void deinitialise() override {}
@@ -38,7 +40,7 @@ public:
         auto* buffer = context.destBuffer;
         if (buffer == nullptr)
             return;
-        const bool shouldOpen = isOpen();
+        const bool shouldOpen = isHeard();
         gain.setTargetValue(shouldOpen ? 1.0f : 0.0f);
         if (!gain.isSmoothing())
         {
@@ -55,6 +57,8 @@ public:
     }
 
 private:
+    bool isHeard() const { return isOpen() && !cutBySolo.load(std::memory_order_relaxed); }
+
     void valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property) override
     {
         if (tree == state && property == openProperty)
@@ -64,6 +68,7 @@ private:
 
     static inline const juce::Identifier openProperty { "mainEnabled" };
     std::atomic<bool> open;
+    std::atomic<bool> cutBySolo { false };
     juce::SmoothedValue<float> gain;
 };
 
@@ -77,6 +82,11 @@ namespace
     const juce::Identifier kPlaybackCountIn { "eightTrackPlaybackCountIn" };
 
     const juce::Identifier kMidiTrackProperty { "eightTrackMidi" };   // on a track's state: it's a MIDI track
+
+    // On a bus track's state: its mute and solo buttons. Tracktion's own mute on the track is
+    // whether it's silent for either reason; Tracktion's own solo would mute the tracks feeding it.
+    const juce::Identifier kBusMute { "eightTrackBusMute" };
+    const juce::Identifier kBusSolo { "eightTrackBusSolo" };
 
     constexpr float kMinDb = -60.0f;   // the UI treats this as -inf
     constexpr float kOffDb = -100.0f;  // Tracktion's silence
@@ -552,7 +562,11 @@ void AudioEngine::pullAll()
 
     master.volumeDb = syncedMasterVolumeDb = toUiDb(edit->getMasterVolumePlugin()->getVolumeDb());
     for (auto& bus : buses)
+    {
         bus.params.volumeDb = bus.syncedVolumeDb = toUiDb(bus.volume->getVolumeDb());
+        bus.params.mute = bus.syncedMute = (bool) bus.track->state[kBusMute];
+        bus.params.solo = bus.syncedSolo = (bool) bus.track->state[kBusSolo];
+    }
     busReverb.room = syncedReverb.room = reverb->roomSizeValue.get();
     busReverb.damping = syncedReverb.damping = reverb->dampValue.get();
     busReverb.wet = syncedReverb.wet = reverb->wetValue.get();
@@ -671,10 +685,38 @@ void AudioEngine::syncMaster()
     auto vol = edit->getMasterVolumePlugin();
     twoWay(master.volumeDb, syncedMasterVolumeDb, toUiDb(vol->getVolumeDb()), [&](float v) { vol->setVolumeDb(toEngineDb(v)); });
     for (auto& bus : buses)
+    {
         twoWay(bus.params.volumeDb, bus.syncedVolumeDb, toUiDb(bus.volume->getVolumeDb()), [&](float v) { bus.volume->setVolumeDb(toEngineDb(v)); });
+        auto& state = bus.track->state;
+        twoWay(bus.params.mute, bus.syncedMute, (bool) state[kBusMute], [&](bool v) { state.setProperty(kBusMute, v, nullptr); });
+        twoWay(bus.params.solo, bus.syncedSolo, (bool) state[kBusSolo], [&](bool v) { state.setProperty(kBusSolo, v, nullptr); });
+    }
+    applyBusMuteSolo();
     twoWay(busReverb.room, syncedReverb.room, reverb->roomSizeValue.get(), [&](float v) { reverb->setRoomSize(v); });
     twoWay(busReverb.damping, syncedReverb.damping, reverb->dampValue.get(), [&](float v) { reverb->setDamp(v); });
     twoWay(busReverb.wet, syncedReverb.wet, reverb->wetValue.get(), [&](float v) { reverb->setWet(v); });
+}
+
+void AudioEngine::applyBusMuteSolo()
+{
+    const bool solo1 = buses[0].syncedSolo, solo2 = buses[1].syncedSolo;
+    const bool cascaded = bus1FeedsBus2();
+
+    // A soloed bus keeps its feeds and its way to Main: Bus 1 carries on into a soloed Bus 2,
+    // and a soloed Bus 1 is heard through Bus 2, without what else is sent there.
+    const std::array cut { solo2 && !solo1 && !cascaded, solo1 && !solo2 && !cascaded };
+    for (size_t i = 0; i < buses.size(); ++i)
+        if (const bool silent = buses[i].syncedMute || cut[i]; buses[i].track->isMuted(false) != silent)
+            buses[i].track->setMute(silent);
+
+    // Switching a return rebuilds the playback graph, so that waits until recording ends.
+    const bool bus2TakesSends = !(solo1 && !solo2 && cascaded);
+    if (buses[1].input->isEnabled() != bus2TakesSends && getState() != State::Recording)
+        buses[1].input->state.setProperty(te::IDs::enabled, bus2TakesSends, nullptr);
+
+    // Tracks are heard only through the soloed bus, unless they're soloed too.
+    for (int t = 0; t < kNumTracks; ++t)
+        strips[(size_t) t].mainGate->setCutBySolo((solo1 || solo2) && !synced[(size_t) t].solo);
 }
 
 bool AudioEngine::hasTrackRoute(int track, Route route) const
@@ -1527,6 +1569,35 @@ void AudioEngine::removeInsert(te::Plugin& plugin)
     plugin.deleteFromParent();
 }
 
+bool AudioEngine::canMoveInsert(int track, int from, int to) const
+{
+    const auto inserts = getInserts(track);
+    if (from == to || !juce::isPositiveAndBelow(from, (int) inserts.size()) || !juce::isPositiveAndBelow(to, (int) inserts.size()))
+        return false;
+    const auto isMidiEffect = [&](int i)
+    {
+        auto* effect = dynamic_cast<EffectPlugin*>(inserts[(size_t) i]);
+        return effect != nullptr && effect->getKind() == EffectPlugin::Kind::MidiEffect;
+    };
+    return isMidiEffect(from) == isMidiEffect(to);
+}
+
+bool AudioEngine::moveInsert(int track, int from, int to)
+{
+    if (!canMoveInsert(track, from, to))
+        return false;
+    const auto inserts = getInserts(track);
+    const te::Plugin::Ptr plugin = inserts[(size_t) from];
+    auto& list = track == kMasterBus ? edit->getMasterPluginList() : getAudioTrack(track)->pluginList;
+    auto& um = edit->getUndoManager();
+    um.beginNewTransaction("Move " + plugin->getName());
+    // It takes the place of the insert that's there now. Tracktion works out the place before
+    // taking the plugin out, so going down the chain lands it just after that insert.
+    list.insertPlugin(plugin, list.indexOf(inserts[(size_t) to]), nullptr);
+    um.beginNewTransaction();
+    return true;
+}
+
 //==============================================================================
 void AudioEngine::drainMeters()
 {
@@ -1567,8 +1638,12 @@ void AudioEngine::drainMeters()
     for (auto& bus : buses)
         if (bus.measurer != nullptr)
         {
-            atomicMax(bus.params.peakL, levelToGain(bus.meter.getAndClearAudioLevel(0)));
-            atomicMax(bus.params.peakR, levelToGain(bus.meter.getAndClearAudioLevel(1)));
+            // The meter comes before the mute, and a silent bus shouldn't look like it's playing.
+            const float left = levelToGain(bus.meter.getAndClearAudioLevel(0)), right = levelToGain(bus.meter.getAndClearAudioLevel(1));
+            if (bus.track->isMuted(false))
+                continue;
+            atomicMax(bus.params.peakL, left);
+            atomicMax(bus.params.peakR, right);
         }
 }
 

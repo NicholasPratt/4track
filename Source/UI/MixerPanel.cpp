@@ -44,6 +44,15 @@ namespace
         button.setColour(juce::TextButton::textColourOnId, Theme::bg);
     }
 
+    /** A mute or solo button. */
+    void styleToggle(juce::TextButton& button, juce::Colour colour, std::atomic<bool>& value, Project& project)
+    {
+        button.setClickingTogglesState(true);
+        button.setColour(juce::TextButton::buttonOnColourId, colour);
+        button.setColour(juce::TextButton::textColourOnId, juce::Colours::black);
+        button.onClick = [&button, &value, &project] { value = button.getToggleState(); project.markDirty(); };
+    }
+
     constexpr int knobRowHeight = 48;
     void layoutRouteButtons(juce::Rectangle<int> bank, std::initializer_list<juce::TextButton*> buttons)
     {
@@ -93,6 +102,7 @@ void InsertSlots::refresh()
     if (now != slots)
     {
         slots = std::move(now);
+        endDrag();   // what was being dragged may have gone
         repaint();
     }
 }
@@ -157,10 +167,68 @@ void InsertSlots::paint(juce::Graphics& g)
             }
         }
     }
+
+    if (dragTo >= 0)
+    {
+        // The plugin being moved, and a line where it would go.
+        g.setColour(Theme::accent);
+        g.drawRoundedRectangle(slotBounds(dragFrom).toFloat().reduced(0.5f), 3.0f, 1.0f);
+        if (dragTo != dragFrom)
+        {
+            const auto target = slotBounds(dragTo);
+            const int y = dragTo < dragFrom ? juce::jmax(0, target.getY() - kGap) : target.getBottom();
+            g.fillRect(0, y, getWidth(), kGap);
+        }
+    }
+}
+
+void InsertSlots::endDrag()
+{
+    dragFrom = dragTo = -1;
+    setMouseCursor(juce::MouseCursor::NormalCursor);
+    repaint();
+}
+
+void InsertSlots::move(int from, int to)
+{
+    if (!engine.moveInsert(index, from, to))
+        return;
+    project.markDirty();
+    refresh();
+}
+
+void InsertSlots::mouseDown(const juce::MouseEvent& e)
+{
+    const int i = e.y / (kSlotHeight + kGap);
+    dragTo = -1;
+    dragFrom = !e.mods.isPopupMenu() && juce::isPositiveAndBelow(i, (int) slots.size()) && !powerBounds(i).contains(e.getPosition()) ? i : -1;
+}
+
+void InsertSlots::mouseDrag(const juce::MouseEvent& e)
+{
+    if (dragFrom < 0 || (dragTo < 0 && e.getDistanceFromDragStart() < 5))
+        return;
+    // The nearest place it can go: MIDI effects and the rest don't mix.
+    int to = juce::jlimit(0, (int) slots.size() - 1, (int) std::floor((float) e.y / (float) (kSlotHeight + kGap)));
+    while (to != dragFrom && !engine.canMoveInsert(index, dragFrom, to))
+        to += to < dragFrom ? 1 : -1;
+    if (to != dragTo)
+    {
+        dragTo = to;
+        setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+        repaint();
+    }
 }
 
 void InsertSlots::mouseUp(const juce::MouseEvent& e)
 {
+    const int from = dragFrom, to = dragTo;
+    endDrag();
+    if (to >= 0)
+    {
+        move(from, to);
+        return;
+    }
     if (!getLocalBounds().contains(e.getPosition()))
         return;
     const int i = e.y / (kSlotHeight + kGap);
@@ -301,6 +369,10 @@ void InsertSlots::showPluginMenu(te::Plugin& plugin)
     menu.addSectionHeader(plugin.getName());
     menu.addItem(1, "Open Editor");
     menu.addItem(2, "Bypass", true, !plugin.isEnabled());
+    const auto chain = engine.getInserts(index);
+    const int place = (int) (std::find(chain.begin(), chain.end(), &plugin) - chain.begin());
+    menu.addItem(4, "Move Up", engine.canMoveInsert(index, place, place - 1));
+    menu.addItem(5, "Move Down", engine.canMoveInsert(index, place, place + 1));
     menu.addSeparator();
     menu.addItem(3, "Remove");
 
@@ -311,8 +383,10 @@ void InsertSlots::showPluginMenu(te::Plugin& plugin)
             return;
         // The plugin may have gone (undo) while the menu was open.
         const auto current = safe->engine.getInserts(safe->index);
-        if (std::find(current.begin(), current.end(), ref.get()) == current.end())
+        const auto found = std::find(current.begin(), current.end(), ref.get());
+        if (found == current.end())
             return;
+        const int at = (int) (found - current.begin());
 
         if (result == 1)
             ref->showWindowExplicitly();
@@ -320,6 +394,8 @@ void InsertSlots::showPluginMenu(te::Plugin& plugin)
             ref->setEnabled(!ref->isEnabled());
         else if (result == 3)
             safe->engine.removeInsert(*ref);
+        else if (result == 4 || result == 5)
+            safe->engine.moveInsert(safe->index, at, result == 4 ? at - 1 : at + 1);
         safe->project.markDirty();
         safe->refresh();
     });
@@ -390,14 +466,8 @@ ChannelStrip::ChannelStrip(AudioEngine& e, Project& p, int trackIndex)
     addRoute(bus1Route, AudioEngine::Route::Bus1, Theme::monitor, "Send to Bus 1");
     addRoute(bus2Route, AudioEngine::Route::Bus2, Theme::solo, "Send to Bus 2");
 
-    mute.setClickingTogglesState(true);
-    mute.setColour(juce::TextButton::buttonOnColourId, Theme::mute);
-    mute.setColour(juce::TextButton::textColourOnId, juce::Colours::black);
-    mute.onClick = [this] { params.mute = mute.getToggleState(); project.markDirty(); };
-    solo.setClickingTogglesState(true);
-    solo.setColour(juce::TextButton::buttonOnColourId, Theme::solo);
-    solo.setColour(juce::TextButton::textColourOnId, juce::Colours::black);
-    solo.onClick = [this] { params.solo = solo.getToggleState(); project.markDirty(); };
+    styleToggle(mute, Theme::mute, params.mute, project);
+    styleToggle(solo, Theme::solo, params.solo, project);
     addAndMakeVisible(mute);
     addAndMakeVisible(solo);
 
@@ -486,9 +556,9 @@ void ChannelStrip::resized()
 
 //==============================================================================
 OutputStrip::OutputStrip(AudioEngine& e, Project& p, int mixerIndex)
-    : engine(e),
+    : engine(e), project(p),
       params(mixerIndex == AudioEngine::kMasterBus ? e.getMaster() : e.getBus(mixerIndex - AudioEngine::kFirstStereoBus)),
-      bus1(mixerIndex == AudioEngine::kFirstStereoBus),
+      isBus(mixerIndex != AudioEngine::kMasterBus), bus1(mixerIndex == AudioEngine::kFirstStereoBus),
       name(mixerIndex == AudioEngine::kMasterBus ? "MAIN" : bus1 ? "BUS 1" : "BUS 2"),
       colour(mixerIndex == AudioEngine::kMasterBus ? Theme::accent : bus1 ? Theme::monitor : Theme::solo),
       inserts(e, p, mixerIndex)
@@ -522,6 +592,16 @@ OutputStrip::OutputStrip(AudioEngine& e, Project& p, int mixerIndex)
             addAndMakeVisible(button);
     }
 
+    if (isBus)
+    {
+        styleToggle(mute, Theme::mute, params.mute, project);
+        styleToggle(solo, Theme::solo, params.solo, project);
+        mute.setTooltip("Mute this bus");
+        solo.setTooltip("Solo this bus: hear only what goes through it.\nSolo a track as well to hear it alone through the bus, along with its direct sound");
+        addAndMakeVisible(mute);
+        addAndMakeVisible(solo);
+    }
+
     setupFader(fader, faderValue);
     fader.setColour(juce::Slider::trackColourId, colour);
     bind(fader, p, [this](float v) { params.volumeDb = v; });
@@ -551,6 +631,11 @@ void OutputStrip::refresh()
         toBus2.setEnabled(routingAvailable);
     }
     inserts.refresh();
+    if (isBus)
+    {
+        mute.setToggleState(params.mute.load(), juce::dontSendNotification);
+        solo.setToggleState(params.solo.load(), juce::dontSendNotification);
+    }
     sync(fader, params.volumeDb.load());
     const auto text = dbText(fader.getValue());
     if (faderValue.getText() != text)
@@ -583,7 +668,14 @@ void OutputStrip::resized()
     }
     r.removeFromTop(4);
     inserts.setBounds(r.removeFromTop(InsertSlots::preferredHeight()).reduced(2, 0));
-    r.removeFromTop(8);
+    r.removeFromTop(isBus ? 4 : 8);
+    if (isBus)
+    {
+        auto buttons = r.removeFromTop(20);
+        mute.setBounds(buttons.removeFromLeft(buttons.getWidth() / 2).reduced(2, 0));
+        solo.setBounds(buttons.reduced(2, 0));
+        r.removeFromTop(6);
+    }
 
     const auto valueRow = r.removeFromBottom(14);
     if (bus1)

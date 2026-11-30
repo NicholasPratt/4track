@@ -682,6 +682,58 @@ public:
             expectWithinAbsoluteError(parallel[channel], direct[channel] * 2.0f, 0.005f);
         }
 
+        beginTest("Bus mute and solo");
+        const auto expectLevel = [&](float times, const juce::String& what)
+        {
+            const auto now = render();
+            for (size_t ch = 0; ch < 2; ++ch)
+                expectWithinAbsoluteError(now[ch], direct[ch] * times, 0.005f, what);
+        };
+        auto& one = engine.getBus(0);
+        auto& two = engine.getBus(1);
+        engine.setTrackRoute(0, Route::Bus1, true);   // Main, Bus 1 and Bus 2
+        one.volumeDb = -6.0f;
+        two.volumeDb = -12.0f;
+        const float gain1 = juce::Decibels::decibelsToGain(-6.0f), gain2 = juce::Decibels::decibelsToGain(-12.0f);
+        expectLevel(1.0f + gain1 + gain2, "all three");
+        one.mute = true;
+        expectLevel(1.0f + gain2, "Bus 1 muted");
+        two.mute = true;
+        expectLevel(1.0f, "both muted: only the direct sound");
+        one.mute = two.mute = false;
+        one.solo = true;
+        expectLevel(gain1, "only Bus 1");
+        two.solo = true;
+        expectLevel(gain1 + gain2, "both buses, no direct sound");
+        one.solo = false;
+        expectLevel(gain2, "only Bus 2");
+        engine.getTrack(0).solo = true;
+        expectLevel(1.0f + gain2, "a track that's soloed too keeps its direct sound");
+        engine.getTrack(0).solo = false;
+        two.mute = true;
+        expectLevel(0.0f, "mute wins over solo");
+        two.mute = false;
+        engine.setBus1FeedsBus2(true);
+        expectLevel(gain2 + gain1 * gain2, "a soloed Bus 2 keeps Bus 1 when that feeds it");
+        two.solo = false;
+        one.solo = true;
+        expectLevel(gain1 * gain2, "a soloed Bus 1 is heard through Bus 2, alone");
+        {
+            const auto soloed = directory.getChildFile("Soloed");
+            expect(project.saveAs(soloed, error), error);
+            expect(project.load(soloed, error), error);
+            expect(one.solo.load() && !one.mute.load() && !two.solo.load() && !two.mute.load(), "saved with the song");
+            expectLevel(gain1 * gain2, "and heard the same");
+        }
+        one.solo = false;
+        expectLevel(1.0f + gain2 + gain1 * gain2, "back to everything");
+        engine.setBus1FeedsBus2(false);
+        one.volumeDb = 0.0f;
+        two.volumeDb = 0.0f;
+        expectLevel(3.0f, "everything at unity");
+        firstBus = engine.getAudioTrack(AudioEngine::kFirstStereoBus);   // reloaded
+        secondBus = engine.getAudioTrack(AudioEngine::kFirstStereoBus + 1);
+
         beginTest("Routing Bus 1 to Bus 2 applies both stereo bus faders and no direct copy");
         engine.setTrackRoute(0, Route::Main, false);
         engine.setTrackRoute(0, Route::Bus2, false);
@@ -4515,6 +4567,64 @@ public:
                 expect(engine.areLanesOpen(1), "and the lanes open to show them");
                 expect(engine.getLaneTarget(1, engine.getShownLane(1)) != nullptr, "on one that has automation");
                 engine.removeInsert(*plugin);
+            }
+
+            beginTest("Inserts can be moved up and down the chain");
+            {
+                project.newProject();
+                juce::String err;
+                for (int strip : { 0, AudioEngine::kFirstStereoBus, AudioEngine::kMasterBus })
+                {
+                    const auto name = "strip " + juce::String(strip);
+                    te::Plugin::Ptr a = engine.addEffect(strip, FilterEffect::xmlTypeName, err);
+                    te::Plugin::Ptr b = engine.addEffect(strip, CompressorEffect::xmlTypeName, err);
+                    te::Plugin::Ptr c = engine.addEffect(strip, LimiterEffect::xmlTypeName, err);
+                    expect(a != nullptr && b != nullptr && c != nullptr, err);
+                    using Chain = std::vector<te::Plugin*>;
+                    const auto mixerPlugins = [&]
+                    {
+                        // The rest of the strip, which has to stay as it was.
+                        Chain rest;
+                        auto& list = strip == AudioEngine::kMasterBus ? project.getEdit().getMasterPluginList()
+                                                                      : engine.getAudioTrack(strip)->pluginList;
+                        for (auto* p : list.getPlugins())
+                            if (p != a.get() && p != b.get() && p != c.get())
+                                rest.push_back(p);
+                        return rest;
+                    };
+                    const auto rest = mixerPlugins();
+                    dynamic_cast<FilterEffect*>(a.get())->cutoff->getCurve().addPoint(te::TimePosition(), 500.0f, 0.0f, nullptr);
+
+                    expect(engine.moveInsert(strip, 0, 1), name);
+                    expect(engine.getInserts(strip) == Chain { b.get(), a.get(), c.get() }, name + ": down one");
+                    expect(engine.moveInsert(strip, 0, 2), name);
+                    expect(engine.getInserts(strip) == Chain { a.get(), c.get(), b.get() }, name + ": down to the end");
+                    expect(engine.moveInsert(strip, 2, 0), name);
+                    expect(engine.getInserts(strip) == Chain { b.get(), a.get(), c.get() }, name + ": up to the top");
+                    expect(mixerPlugins() == rest, name + ": the rest of the strip hasn't moved");
+                    expect(dynamic_cast<FilterEffect*>(a.get())->cutoff->hasAutomationPoints(), name + ": automation goes with it");
+                    if (strip != AudioEngine::kMasterBus)
+                    {
+                        auto& list = engine.getAudioTrack(strip)->pluginList;
+                        expect(list.indexOf(c.get()) < list.indexOf(engine.getAudioTrack(strip)->getVolumePlugin()), name + ": still pre-fader");
+                    }
+                    expect(project.undo());
+                    expect(engine.getInserts(strip) == Chain { a.get(), c.get(), b.get() }, name + ": one undo step");
+                    expect(project.redo());
+                    expect(engine.getInserts(strip) == Chain { b.get(), a.get(), c.get() }, name + ": redo");
+                    expect(!engine.moveInsert(strip, 0, 0) && !engine.moveInsert(strip, 0, -1) && !engine.moveInsert(strip, 2, 3), name + ": nowhere to go");
+                }
+
+                // MIDI effects come before the instrument, the rest after it.
+                engine.setTrackMidi(2, true);
+                expect(engine.setInstrument(2, "eightTrackAnalogSynth", err) != nullptr, err);
+                te::Plugin::Ptr filter = engine.addEffect(2, FilterEffect::xmlTypeName, err);
+                te::Plugin::Ptr arp;
+                for (auto& type : EffectPlugin::getTypes())
+                    if (type.kind == EffectPlugin::Kind::MidiEffect)
+                        arp = engine.addEffect(2, type.xmlType, err);
+                expect(arp != nullptr && filter != nullptr, err);
+                expect(!engine.canMoveInsert(2, 0, 1) && !engine.canMoveInsert(2, 1, 0), "a MIDI effect can't pass the instrument");
             }
 
             beginTest("Sidechain in the real mix: a muted key track ducks another track");

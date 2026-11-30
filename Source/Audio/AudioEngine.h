@@ -119,6 +119,10 @@ public:
     /** Loads a plugin, or explains why it couldn't be. */
     te::Plugin::Ptr loadPlugin(const juce::PluginDescription&, juce::String& error);
     void removeInsert(te::Plugin&);
+    /** Moves the insert at one place in getInserts() to another, as one undo step. MIDI
+        effects stay ahead of the instrument, so they only move among themselves. */
+    bool canMoveInsert(int track, int from, int to) const;
+    bool moveInsert(int track, int from, int to);
     /** Adds one of 8track's own effects (EffectPlugin::getTypes()) after the track's other
         inserts, as one undo step. */
     te::Plugin* addEffect(int track, const juce::String& effectType, juce::String& error);
@@ -331,6 +335,8 @@ private:
     void sync();
     void syncTrack(int index);
     void syncMaster();
+    /** Applies the buses' mute and solo: which bus outputs and direct track outputs are heard. */
+    void applyBusMuteSolo();
     void syncTransportSettings();
     void applyInputs();
     void drainMeters();
@@ -387,6 +393,7 @@ private:
         te::AuxReturnPlugin* input = nullptr;
         OutputParams params;
         float syncedVolumeDb = 0.0f;
+        bool syncedMute = false, syncedSolo = false;
         te::LevelMeasurer::Client meter;
         te::LevelMeasurer* measurer = nullptr;
     };

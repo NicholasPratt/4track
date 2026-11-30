@@ -59,6 +59,7 @@ struct TrackParams
 struct OutputParams
 {
     std::atomic<float> volumeDb { 0.0f };
+    std::atomic<bool> mute { false }, solo { false };   // the stereo buses; Main has neither
     std::atomic<float> peakL { 0.0f }, peakR { 0.0f };
 };
 

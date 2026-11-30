@@ -157,7 +157,8 @@ bool KeyedEffect::feeds(te::Track& from, te::Track& to)
                 for (auto* track : tracks)
                     for (auto* receiver : track->pluginList.getPlugins())
                         if (auto* ret = dynamic_cast<te::AuxReturnPlugin*>(receiver);
-                            ret != nullptr && ret->isEnabled() && ret->busNumber == send->getBusNumber() && self(self, *track))
+                            // (A return is only ever switched off while a bus is soloed, so it still counts.)
+                            ret != nullptr && ret->busNumber == send->getBusNumber() && self(self, *track))
                             return true;
         return false;
     };
