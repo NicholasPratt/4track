@@ -111,7 +111,7 @@ bool EffectPlugin::applyPreset(const juce::ValueTree& preset, const juce::File& 
     // the song never depends on the preset folder. A copy already there is reused.
     const auto editFile = edit.editFileRetriever ? edit.editFileRetriever() : juce::File();
     const auto destination = editFile.existsAsFile() ? editFile.getParentDirectory().getChildFile("Audio")
-                                                     : juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("8track Preset Sounds");
+                                                     : juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("Hachi Studio Preset Sounds");
     juce::StringArray missing;
     std::vector<FileReference> refs;
     getFileReferences(refs);
@@ -208,7 +208,7 @@ juce::File Presets::getRootFolder()
 {
     if (rootOverride() != juce::File())
         return rootOverride();
-    return juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("8track").getChildFile("Presets");
+    return juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("Hachi Studio").getChildFile("Presets");
 }
 
 void Presets::setRootFolder(const juce::File& folder) { rootOverride() = folder; }

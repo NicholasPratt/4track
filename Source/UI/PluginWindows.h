@@ -24,7 +24,7 @@ public:
 /** Opens the window that scans for, lists and removes installed VST3/AU plugins. */
 void showPluginManager(AudioEngine&);
 
-/** Whether the plugin menus list third-party (VST3/AU) plugins as well as 8track's own.
+/** Whether the plugin menus list third-party (VST3/AU) plugins as well as Hachi Studio's own.
     A machine setting, kept between launches. */
 bool showsThirdPartyPlugins(AudioEngine&);
 void setShowsThirdPartyPlugins(AudioEngine&, bool);

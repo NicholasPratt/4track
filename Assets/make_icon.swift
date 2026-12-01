@@ -1,5 +1,5 @@
-// Draws the 8track app icon: eight coloured clip lanes, a punch range and a playhead.
-// Regenerate with:  swift Assets/make_icon.swift && iconutil -c icns Assets/8track.iconset -o Assets/8track.icns
+// Draws the Hachi Studio app icon: eight coloured clip lanes, a punch range and a playhead.
+// Regenerate with:  swift Assets/make_icon.swift && iconutil -c icns Assets/hachi-studio.iconset -o Assets/hachi-studio.icns
 import AppKit
 
 func rgb(_ hex: UInt32) -> NSColor {
@@ -65,7 +65,7 @@ func render(_ px: Int) -> Data {
     return rep.representation(using: .png, properties: [:])!
 }
 
-let dir = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "Assets/8track.iconset")
+let dir = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "Assets/hachi-studio.iconset")
 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 for size in [16, 32, 128, 256, 512] {
     try! render(size).write(to: dir.appendingPathComponent("icon_\(size)x\(size).png"))

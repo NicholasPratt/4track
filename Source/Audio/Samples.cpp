@@ -35,7 +35,7 @@ namespace
     {
         if (reader == nullptr)
         {
-            error = label + " isn't an audio file 8track can read.";
+            error = label + " isn't an audio file Hachi Studio can read.";
             return nullptr;
         }
         if (reader->lengthInSamples > (juce::int64) (reader->sampleRate * maxSeconds))

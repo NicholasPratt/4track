@@ -101,6 +101,21 @@ DrumSequencer::DrumSequencer(AudioEngine& e, Project& p, DrumSampler& drums)
         }
     };
     addAndMakeVisible(division);
+    swing.setComponentID("pattern-swing");
+    setUpSwing(swing);
+    swing.onDragStart = [this] { draggingSwing = true; };
+    swing.onDragEnd = [this] { draggingSwing = false; commitSwing(); };
+    swing.onValueChange = [this]
+    {
+        if (!draggingSwing)
+            commitSwing();
+        else if (previewing)
+        {
+            pattern.swing = juce::roundToInt(swing.getValue());
+            sampler.previewPattern(pattern, false);
+        }
+    };
+    addAndMakeVisible(swing);
     addAndMakeVisible(clear);
     addAndMakeVisible(preview);
     preview.setTooltip("Loop the selected pattern through this kit at the project tempo.");
@@ -134,7 +149,9 @@ std::optional<int> DrumSequencer::draggedSlot(const juce::DragAndDropTarget::Sou
 
 void DrumSequencer::refresh()
 {
-    const auto next = project.getDrumPattern(selectedSlot);
+    auto next = project.getDrumPattern(selectedSlot);
+    if (draggingSwing)
+        next.swing = juce::roundToInt(swing.getValue());
     if (previewing && next != pattern)
         sampler.previewPattern(next, false);
     if (next.steps != pattern.steps || pages.getNumItems() == 0)
@@ -152,6 +169,8 @@ void DrumSequencer::refresh()
     length.setValue(pattern.steps, juce::dontSendNotification);
     division.setSelectedId(pattern.stepsPerBar, juce::dontSendNotification);
     division.setEnabled(editing);
+    swing.setValue(pattern.swing, juce::dontSendNotification);
+    swing.setEnabled(editing);
     length.setEnabled(editing);
     clear.setEnabled(editing && std::any_of(pattern.rows.begin(), pattern.rows.end(), [](const auto& row) { return row.any(); }));
     preview.setEnabled(previewing || (pattern.hasHits() && engine.getState() == AudioEngine::State::Stopped));
@@ -308,20 +327,45 @@ void DrumSequencer::editStep(int pad, int step, std::function<DrumPattern::Step(
     refresh();
 }
 
+void DrumSequencer::commitSwing()
+{
+    auto next = project.getDrumPattern(selectedSlot);
+    next.swing = juce::roundToInt(swing.getValue());
+    project.setDrumPattern(selectedSlot, next);
+    refresh();
+}
+
+void DrumSequencer::setUpSwing(juce::Slider& s)
+{
+    s.setSliderStyle(juce::Slider::LinearBar);
+    s.setRange(0.0, DrumPattern::kMaxSwing, 1.0);
+    s.setSliderSnapsToMousePosition(false);   // a click to type doesn't change it
+    s.setScrollWheelEnabled(false);
+    s.textFromValueFunction = [](double v) { return "Swing " + juce::String(juce::roundToInt(v)) + "%"; };
+    s.valueFromTextFunction = [](const juce::String& t) { return t.retainCharacters("0123456789.").getDoubleValue(); };
+    s.updateText();
+    s.setColour(juce::Slider::trackColourId, Theme::control);
+    s.setColour(juce::Slider::textBoxTextColourId, Theme::text);
+    s.setTooltip("Swing: makes every second step late. 67% is a triplet feel. Drag, or double-click to type.");
+}
+
 void DrumSequencer::showStepMenu(int pad, int step)
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader(DrumSampler::rowFor(pad) + ", step " + juce::String(step + 1));
+    addStepItems(menu, pattern.getStep(pad, step), [safe = SafePointer<DrumSequencer>(this), pad, step](StepEdit change)
+    {
+        if (safe != nullptr)   // the window may close while the menu is open
+            safe->editStep(pad, step, std::move(change));
+    });
+    menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
+}
+
+void DrumSequencer::addStepItems(juce::PopupMenu& menu, DrumPattern::Step current, std::function<void(StepEdit)> edit)
 {
     using Step = DrumPattern::Step;
     using Hit = DrumPattern::Hit;
     using Ramp = DrumPattern::Ramp;
-    const auto current = pattern.getStep(pad, step);
-    // The window may close while the menu is open
-    auto edit = [safe = SafePointer<DrumSequencer>(this), pad, step](std::function<Step(Step)> change)
-    {
-        if (safe != nullptr)
-            safe->editStep(pad, step, std::move(change));
-    };
-    juce::PopupMenu menu;
-    menu.addSectionHeader(DrumSampler::rowFor(pad) + ", step " + juce::String(step + 1));
     const std::pair<Hit, const char*> hits[] { { Hit::Hit, "Hit" }, { Hit::Accent, "Accent" }, { Hit::Flam, "Flam" }, { Hit::Ghost, "Ghost" } };
     for (const auto& [type, name] : hits)
         menu.addItem(name, true, current.on && current.hit == type, [edit, hit = type] { edit([hit](Step s) { s.on = true; s.hit = hit; return s; }); });
@@ -338,8 +382,6 @@ void DrumSequencer::showStepMenu(int pad, int step)
     for (const auto& [shape, name] : ramps)
         ramp.addItem(name, current.on && current.roll > 0, current.on && current.ramp == shape, [edit, r = shape] { edit([r](Step s) { s.ramp = r; return s; }); });
     menu.addSubMenu("Roll Ramp", ramp, current.on && current.roll > 0);
-
-    menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
 }
 
 void DrumSequencer::resized()
@@ -352,6 +394,8 @@ void DrumSequencer::resized()
     length.setBounds(toolbar.removeFromLeft(112));
     toolbar.removeFromLeft(8);
     division.setBounds(toolbar.removeFromLeft(86));
+    toolbar.removeFromLeft(8);
+    swing.setBounds(toolbar.removeFromLeft(90));
     toolbar.removeFromLeft(8);
     pages.setBounds(toolbar.removeFromLeft(106));
     toolbar.removeFromLeft(8);

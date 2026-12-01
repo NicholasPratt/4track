@@ -3,8 +3,10 @@
 #include "ArrangeView.h"
 #include "MixerPanel.h"
 #include "PianoRoll.h"
+#include "DrumClipEditor.h"
 #include "PluginWindows.h"
 #include "TransportBar.h"
+#include "../Project/SongLibrary.h"
 
 /** The edge between the arrangement and the bottom panel: drag it to resize the panel,
     double-click it for the usual height. */
@@ -51,9 +53,9 @@ public:
     void requestQuit(std::function<void()> quit);
 
    #if JUCE_DEBUG
-    /** Dev aid: `8track --snapshot out.png [--import file.wav ...] [--mixer]` renders the UI to a PNG and quits. */
+    /** Dev aid: `Hachi Studio --snapshot out.png [--import file.wav ...] [--mixer]` renders the UI to a PNG and quits. */
     void runDebugSnapshot(const juce::StringArray& args);
-    /** Dev aid: `8track --diagnose` prints the audio device setup and input levels, then quits. */
+    /** Dev aid: `Hachi Studio --diagnose` prints the audio device setup and input levels, then quits. */
     void runDiagnostics();
    #endif
 
@@ -70,7 +72,7 @@ private:
     void perform(int command);
     void perform(int command, Shortcuts::Context);
     Shortcuts::Context shortcutContext() const;
-    void globalFocusChanged(juce::Component*) override { menuItemsChanged(); }
+    void globalFocusChanged(juce::Component*) override;
     void movePlayhead(int direction, bool byBar);
     void showShortcutHelp();
     void timerCallback() override;
@@ -94,19 +96,32 @@ private:
     void toggleMixer();
     DrumSampler* selectedDrumSampler() const;
     void openDrumPatterns();
+    /** Opens a MIDI clip in the editor that suits its track: drum steps or the piano roll. */
+    void openClipEditor(juce::int64 clipId);
     void openPianoRoll(juce::int64 clipId);
-    void closePianoRoll();
+    void openDrumEditor(juce::int64 clipId);
+    void showNoteEditor(bool roll, bool drums);
+    void closeNoteEditor();
+    bool noteEditorVisible() const { return pianoRollVisible || drumEditorVisible; }
 
-    /** The bottom panel's height: the piano roll and the mixer each keep their own, which is
+    /** The bottom panel's height: the note editors (which share one) and the mixer each keep their own, which is
         remembered, and gives way while the window is too short for it. */
-    int& wantedPanelHeight() { return pianoRollVisible ? pianoRollHeight : mixerHeight; }
+    int& wantedPanelHeight() { return noteEditorVisible() ? pianoRollHeight : mixerHeight; }
     int limitPanelHeight(int height) const;
     void setPanelHeight(int height);
     void savePanelHeights();
 
     void confirmDiscard(std::function<void()> proceed);
-    void saveProject(bool chooseLocation, std::function<void(bool saved)> then = {});
+    void saveProject(bool chooseLocation, std::function<void(bool saved)> then = {});   // `then` isn't called if the user cancels
     void openProject();
+    void openProject(const juce::File& folderOrFile);
+    void setArtist();
+    /** The song's name and artist; saves the song if it hasn't been yet. */
+    void showSongDetails();
+    void showSongDialog(std::unique_ptr<class SongDialog>, const juce::String& title);
+    juce::PopupMenu recentMenu(bool enabled);
+    juce::PopupMenu artistsMenu(bool enabled);
+    juce::PopupMenu::Item songItem(const SongLibrary::Song&, const juce::String& text, bool enabled);
     void importAudio();
     void showBounce();
     void exportMix();
@@ -118,11 +133,14 @@ private:
 
     AudioEngine engine { std::make_unique<PluginWindowBehaviour>() };
     Project project { engine };
+    std::unique_ptr<SongLibrary> library;
+    juce::uint32 lastLibraryRefresh = 0;
 
     std::unique_ptr<ArrangeView> arrange;
     std::unique_ptr<TransportBar> transport;
     std::unique_ptr<MixerPanel> mixer;
     std::unique_ptr<PianoRoll> pianoRoll;   // replaces the mixer in the bottom panel while open
+    std::unique_ptr<DrumClipEditor> drumEditor;   // and so does this
     PanelDivider divider;
     std::unique_ptr<juce::MenuBarComponent> menuBar;   // non-mac only
     juce::TooltipWindow tooltips { this, 600 };
@@ -131,7 +149,7 @@ private:
     std::vector<ClipboardClip> clipboard;
 
     bool mixerVisible = false;
-    bool pianoRollVisible = false;
+    bool pianoRollVisible = false, drumEditorVisible = false;   // one at most
     int mixerHeight = MixerPanel::kHeight, pianoRollHeight = MixerPanel::kHeight;
     juce::Component::SafePointer<juce::Component> shortcutHost;
 

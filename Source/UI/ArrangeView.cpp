@@ -46,12 +46,20 @@ ArrangeView::ArrangeView(AudioEngine& e, Project& p)
     lanes.onViewChanged = [this] { viewChanged(); };
     lanes.onTrackClicked = [this](int t) { selectTrack(t); };
 
-    for (auto* sb : { &hScroll, &vScroll })
+    hScroll.onScroll = [this](double start) { view.viewStart = start; viewChanged(); };
+    hScroll.onZoom = [this](double start, double visible)
     {
-        sb->addListener(this);
-        sb->setAutoHide(false);
-        addAndMakeVisible(sb);
-    }
+        view.samplesPerPixel = juce::jlimit(TimelineView::kMinSamplesPerPixel, TimelineView::kMaxSamplesPerPixel,
+                                            visible / juce::jmax(1, lanes.getWidth()));
+        view.viewStart = start;
+        viewChanged();
+    };
+    hScroll.onFit = [this] { zoomToFit(); };
+    hScroll.onDragEnd = [this] { viewChanged(); };
+    addAndMakeVisible(hScroll);
+    vScroll.addListener(this);
+    vScroll.setAutoHide(false);
+    addAndMakeVisible(vScroll);
     lyricScroll.addListener(this);
     lyricScroll.setSingleStepSize(1);
     lyricScroll.setWantsKeyboardFocus(false);
@@ -61,7 +69,6 @@ ArrangeView::ArrangeView(AudioEngine& e, Project& p)
 
 ArrangeView::~ArrangeView()
 {
-    hScroll.removeListener(this);
     vScroll.removeListener(this);
     lyricScroll.removeListener(this);
 }
@@ -113,7 +120,7 @@ void ArrangeView::viewChanged()
 {
     view.viewStart = juce::jmax(0.0, view.viewStart);
     auto r = getLocalBounds();
-    auto bottom = r.removeFromBottom(12);
+    auto bottom = r.removeFromBottom(ZoomScrollBar::kHeight);
     const int lyricHeight = r.getHeight() - Ruler::baseHeight - Ruler::chordHeight - 144;
     ruler.layoutLyrics(r.getWidth() - kHeaderWidth - 12, juce::jmax(1, lyricHeight / Ruler::lyricRowHeight));
     const int visibleRows = ruler.getVisibleLyricRows();
@@ -143,8 +150,9 @@ void ArrangeView::viewChanged()
     const double visible = view.samplesPerPixel * juce::jmax(1, lanes.getWidth());
     const double contentEnd = juce::jmax((double) contentEndSample() + sr * 30.0,
                                          view.viewStart + visible, sr * 120.0);
-    hScroll.setRangeLimits(0.0, contentEnd, juce::dontSendNotification);
-    hScroll.setCurrentRange(view.viewStart, visible, juce::dontSendNotification);
+    hScroll.setVisibleLimits(TimelineView::kMinSamplesPerPixel * juce::jmax(1, lanes.getWidth()),
+                             TimelineView::kMaxSamplesPerPixel * juce::jmax(1, lanes.getWidth()));
+    hScroll.setRange(contentEnd, view.viewStart, visible);
     vScroll.setRangeLimits(0.0, (double) lanes.getContentHeight(), juce::dontSendNotification);
     vScroll.setCurrentRange((double) lanes.scrollY, (double) lanes.getHeight(), juce::dontSendNotification);
 
@@ -167,10 +175,7 @@ void ArrangeView::scrollBarMoved(juce::ScrollBar* sb, double newRangeStart)
         ruler.setFirstLyricRow(juce::roundToInt(newRangeStart));
         return;
     }
-    if (sb == &hScroll)
-        view.viewStart = newRangeStart;
-    else
-        lanes.scrollY = (int) newRangeStart;
+    lanes.scrollY = (int) newRangeStart;
     viewChanged();
 }
 
@@ -207,7 +212,7 @@ void ArrangeView::zoomToFit()
 {
     const auto end = contentEndSample();
     const double length = end > 0 ? (double) end * 1.05 : engine.getSampleRate() * 60.0;
-    view.samplesPerPixel = juce::jlimit(8.0, 20000.0, length / juce::jmax(100, lanes.getWidth()));
+    view.samplesPerPixel = juce::jlimit(TimelineView::kMinSamplesPerPixel, TimelineView::kMaxSamplesPerPixel, length / juce::jmax(100, lanes.getWidth()));
     view.viewStart = 0.0;
     viewChanged();
 }

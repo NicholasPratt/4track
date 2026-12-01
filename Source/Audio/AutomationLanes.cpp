@@ -157,12 +157,12 @@ namespace
 {
     const juce::Identifier& laneProperty(int lane)
     {
-        static const std::array<juce::Identifier, AudioEngine::kAutomationLanes> ids { "eightTrackLane1", "eightTrackLane2",
-                                                                                       "eightTrackLane3", "eightTrackLane4" };
+        static const std::array<juce::Identifier, AudioEngine::kAutomationLanes> ids { "hachiLane1", "hachiLane2",
+                                                                                       "hachiLane3", "hachiLane4" };
         return ids[(size_t) lane];
     }
-    const juce::Identifier lanesOpenProperty { "eightTrackLanesOpen" };
-    const juce::Identifier shownLaneProperty { "eightTrackShownLane" };
+    const juce::Identifier lanesOpenProperty { "hachiLanesOpen" };
+    const juce::Identifier shownLaneProperty { "hachiShownLane" };
 }
 
 juce::String AudioEngine::getLaneKey(int track, int lane) const

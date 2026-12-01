@@ -7,6 +7,8 @@
 #include "../Source/UI/LyricEditorWindow.h"
 #include "../Source/UI/Ruler.h"
 #include "../Source/UI/DrumSequencer.h"
+#include "../Source/UI/DrumClipEditor.h"
+#include "../Source/Project/LegacyNames.h"
 #include "../Source/UI/SamplerEditors.h"
 #include "../Source/UI/TrackLanes.h"
 #include "../Source/UI/ShortcutHelp.h"
@@ -26,6 +28,8 @@
 #include "../Source/Audio/DrumSampler.h"
 #include "../Source/Audio/KeySampler.h"
 #include "../Source/Project/Project.h"
+#include "../Source/Project/SongLibrary.h"
+#include "../Source/UI/ZoomScrollBar.h"
 
 namespace
 {
@@ -77,7 +81,7 @@ namespace
 class ArrangementTests : public juce::UnitTest
 {
 public:
-    ArrangementTests() : juce::UnitTest("Arrangement", "8track") {}
+    ArrangementTests() : juce::UnitTest("Arrangement", "hachi") {}
 
     void runTest() override
     {
@@ -229,16 +233,16 @@ public:
 /**
     Project and AudioEngine against a real Tracktion Edit: every edit made through the
     Arrangement must land in the Edit, survive undo/redo and a save/reopen, and old
-    8track projects must import.
+    Hachi Studio projects must import.
 */
 class TracktionProjectTests : public juce::UnitTest
 {
 public:
-    TracktionProjectTests() : juce::UnitTest("TracktionProject", "8track") {}
+    TracktionProjectTests() : juce::UnitTest("TracktionProject", "hachi") {}
 
     void runTest() override
     {
-        auto dir = juce::File::createTempFile("8track-te");
+        auto dir = juce::File::createTempFile("hachi-te");
         dir.createDirectory();
 
         AudioEngine engine;
@@ -458,7 +462,7 @@ public:
 class PluginInsertTests : public juce::UnitTest
 {
 public:
-    PluginInsertTests() : juce::UnitTest("PluginInserts", "8track") {}
+    PluginInsertTests() : juce::UnitTest("PluginInserts", "hachi") {}
 
     void runTest() override
     {
@@ -479,7 +483,7 @@ public:
         const bool wasKnown = known.getTypeForIdentifierString(delay.createIdentifierString()) != nullptr;
         known.addType(delay);   // projects find their plugins in the scanned list
 
-        auto dir = juce::File::createTempFile("8track-plugins");
+        auto dir = juce::File::createTempFile("hachi-plugins");
         dir.createDirectory();
         {
             Project project(engine);
@@ -602,7 +606,7 @@ public:
 class StereoBusTests : public juce::UnitTest
 {
 public:
-    StereoBusTests() : juce::UnitTest("Stereo buses", "8track") {}
+    StereoBusTests() : juce::UnitTest("Stereo buses", "hachi") {}
 
     void runTest() override
     {
@@ -622,7 +626,7 @@ public:
         expect(secondBus->pluginList.getPluginsOfType<te::ReverbPlugin>().isEmpty());
         expect(project.getEdit().getMasterPluginList().getPluginsOfType<te::ReverbPlugin>().isEmpty());
 
-        auto directory = juce::File::createTempFile("8track-buses");
+        auto directory = juce::File::createTempFile("hachi-buses");
         expect(directory.createDirectory().wasOk());
         const auto sampleRate = engine.getSampleRate();
         const auto samples = juce::roundToInt(sampleRate * 0.5);
@@ -864,7 +868,7 @@ public:
 class StereoInputTests : public juce::UnitTest
 {
 public:
-    StereoInputTests() : juce::UnitTest("StereoInputs", "8track") {}
+    StereoInputTests() : juce::UnitTest("StereoInputs", "hachi") {}
 
     static void pump() { juce::MessageManager::getInstance()->runDispatchLoopUntil(300); }
 
@@ -899,7 +903,7 @@ public:
             expectEquals(engine.getTrack(3).inputType.load(), (int) InputType::Stereo);
         }
 
-        beginTest("Pairs are kept when 8track starts again");
+        beginTest("Pairs are kept when Hachi Studio starts again");
         {
             AudioEngine engine;
             expect(engine.isInputPaired(0), "still paired");
@@ -924,7 +928,7 @@ public:
 class MidiTrackTests : public juce::UnitTest
 {
 public:
-    MidiTrackTests() : juce::UnitTest("MidiTracks", "8track") {}
+    MidiTrackTests() : juce::UnitTest("MidiTracks", "hachi") {}
 
     void runTest() override
     {
@@ -942,7 +946,7 @@ public:
         auto& known = engine.getKnownPlugins();
         const bool wasKnown = known.getTypeForIdentifierString(synth.createIdentifierString()) != nullptr;
 
-        auto dir = juce::File::createTempFile("8track-midi");
+        auto dir = juce::File::createTempFile("hachi-midi");
         dir.createDirectory();
         {
             Project project(engine);
@@ -959,6 +963,30 @@ public:
             expect(engine.getInstrument(t) == instrument);
             expect(engine.getInserts(t).empty(), "the instrument isn't an insert");
             expectEquals(engine.getAudioTrack(t)->pluginList.indexOf(instrument), 0, "first in the chain");
+
+            beginTest("Adding a MIDI clip fills the clicked bar, can be extended, and never covers another clip");
+            {
+                auto& lane = project.getArrangement().tracks[(size_t) t];
+                expect(project.addMidiBar(t, bar + bar * 3 / 4) != nullptr);
+                expectEquals((int) lane.size(), 1);
+                expectWithinAbsoluteError<juce::int64>(lane.front().start, bar, 1);
+                expectWithinAbsoluteError<juce::int64>(lane.front().length, bar, 1);
+                expect(project.addMidiBar(t, bar + bar / 2) == nullptr, "that bar is taken");
+
+                const auto added = lane.front().id;
+                expect(project.perform([&](Arrangement& a) { return a.trimEnd(added, bar * 7 / 2); }));
+                expectWithinAbsoluteError<juce::int64>(lane.front().end(), bar * 7 / 2, 1);
+                expect(project.addMidiBar(t, bar * 15 / 4) != nullptr, "the free half of the bar");
+                expectEquals((int) lane.size(), 2);
+                expectWithinAbsoluteError<juce::int64>(lane.front().end(), bar * 7 / 2, 1);
+                expectWithinAbsoluteError<juce::int64>(lane.back().start, bar * 7 / 2, 1);
+                expectWithinAbsoluteError<juce::int64>(lane.back().end(), 4 * bar, 1);
+
+                expect(project.undo() && project.undo() && project.undo());
+                expect(lane.empty());
+                expect(project.addMidiBar(t == 0 ? 1 : 0, 0) == nullptr, "not on an audio track");
+                expect(lane.empty());
+            }
 
             beginTest("An empty MIDI clip takes notes");
             auto* clip = project.createMidiClip(t, 0, 2 * bar);
@@ -1127,11 +1155,11 @@ public:
 class AutomationTests : public juce::UnitTest
 {
 public:
-    AutomationTests() : juce::UnitTest("Automation", "8track") {}
+    AutomationTests() : juce::UnitTest("Automation", "hachi") {}
 
     void runTest() override
     {
-        auto dir = juce::File::createTempFile("8track-auto");
+        auto dir = juce::File::createTempFile("hachi-auto");
         dir.createDirectory();
         AudioEngine engine;
         const double sr = engine.getSampleRate();
@@ -1228,13 +1256,13 @@ public:
 class LoopTests : public juce::UnitTest
 {
 public:
-    LoopTests() : juce::UnitTest("Loop", "8track") {}
+    LoopTests() : juce::UnitTest("Loop", "hachi") {}
 
     void runTest() override
     {
         AudioEngine engine;
         const double sr = engine.getSampleRate();
-        auto dir = juce::File::createTempFile("8track-loop");
+        auto dir = juce::File::createTempFile("hachi-loop");
         dir.createDirectory();
         {
             Project project(engine);
@@ -1296,7 +1324,7 @@ public:
 class ClipOperationTests : public juce::UnitTest
 {
 public:
-    ClipOperationTests() : juce::UnitTest("ClipOperations", "8track") {}
+    ClipOperationTests() : juce::UnitTest("ClipOperations", "hachi") {}
 
     /** One sample of a file, at a time in seconds. */
     static float sampleAt(const juce::File& file, double seconds)
@@ -1312,7 +1340,7 @@ public:
 
     void runTest() override
     {
-        auto dir = juce::File::createTempFile("8track-ops");
+        auto dir = juce::File::createTempFile("hachi-ops");
         dir.createDirectory();
 
         AudioEngine engine;
@@ -1409,12 +1437,12 @@ public:
 class MidiInputRoutingTests : public juce::UnitTest
 {
 public:
-    MidiInputRoutingTests() : juce::UnitTest("MidiInputRouting", "8track") {}
+    MidiInputRoutingTests() : juce::UnitTest("MidiInputRouting", "hachi") {}
 
     static te::VirtualMidiInputDevice* trackInput(AudioEngine& engine, int track)
     {
         for (auto& d : engine.getTracktion().getDeviceManager().getMidiInDevices())
-            if (d->getName() == "8track Track " + juce::String(track + 1))
+            if (d->getName() == "Hachi Studio Track " + juce::String(track + 1))
                 return dynamic_cast<te::VirtualMidiInputDevice*>(d.get());
         return nullptr;
     }
@@ -1459,11 +1487,11 @@ public:
 class MidiAssignTests : public juce::UnitTest
 {
 public:
-    MidiAssignTests() : juce::UnitTest("MidiAssign", "8track") {}
+    MidiAssignTests() : juce::UnitTest("MidiAssign", "hachi") {}
 
     void runTest() override
     {
-        auto dir = juce::File::createTempFile("8track-assign");
+        auto dir = juce::File::createTempFile("hachi-assign");
         dir.createDirectory();
         AudioEngine engine;
         {
@@ -1531,7 +1559,7 @@ public:
 class RecordingPreviewTests : public juce::UnitTest
 {
 public:
-    RecordingPreviewTests() : UnitTest("Recording waveform", "8track") {}
+    RecordingPreviewTests() : UnitTest("Recording waveform", "hachi") {}
 
     void runTest() override
     {
@@ -1577,7 +1605,7 @@ public:
 class RecordingWriterTests : public juce::UnitTest
 {
 public:
-    RecordingWriterTests() : UnitTest("Recording writer", "8track") {}
+    RecordingWriterTests() : UnitTest("Recording writer", "hachi") {}
 
     void runTest() override
     {
@@ -1640,7 +1668,7 @@ static RecordingPreviewTests recordingPreviewTests;
 class SongwritingTests : public juce::UnitTest
 {
 public:
-    SongwritingTests() : UnitTest("Songwriting", "8track") {}
+    SongwritingTests() : UnitTest("Songwriting", "hachi") {}
 
     void runTest() override
     {
@@ -1772,7 +1800,7 @@ public:
             engine.syncNow();
             expectWithinAbsoluteError(tempo.toTime(project.songNotes(Entry::Lyric).front().beat).inSeconds(), 1.0, 1e-9);
 
-            auto destination = juce::File::createTempFile("8track-writing");
+            auto destination = juce::File::createTempFile("hachi-writing");
             juce::String error;
             expect(project.saveAs(destination, error), error);
             expect(project.load(destination, error), error);
@@ -1832,7 +1860,7 @@ public:
             project.setSongNote(Entry::Chord, beat(2), "Am");
             project.setSongNote(Entry::Lyric, beat(4), "Second at four");
             expectEquals(project.timelineLyricText(), juce::String("First on the timeline\nA draft line\nSecond at four"));
-            const auto parent = juce::File::createTempFile("8track-lyric-draft");
+            const auto parent = juce::File::createTempFile("hachi-lyric-draft");
             const auto folder = parent.getChildFile("Song title");
             juce::String error;
             expect(project.saveAs(folder, error), error);
@@ -1889,7 +1917,7 @@ public:
                 project.mergeLyric(moved, 1);
                 expect(texts() == juce::StringArray({ "Earlier", "Moved Oldest at four", "Second at four" }));
 
-                auto destination = juce::File::createTempFile("8track-lyric-order");
+                auto destination = juce::File::createTempFile("hachi-lyric-order");
                 juce::String error;
                 expect(project.saveAs(destination, error), error);
                 expect(project.load(destination, error), error);
@@ -1962,7 +1990,7 @@ public:
             expect(!project.getDrumPattern(0).hasHits());
             expect(project.placeDrumPattern(0, 0, beat(0)) == nullptr);
 
-            auto bank = project.getEdit().state.getOrCreateChildWithName("eightTrackDrumPatterns", nullptr);
+            auto bank = project.getEdit().state.getOrCreateChildWithName("hachiDrumPatterns", nullptr);
             juce::ValueTree legacy("drumPattern");
             legacy.setProperty("slot", 1, nullptr);
             legacy.setProperty("steps", 24, nullptr);
@@ -2038,6 +2066,18 @@ public:
                             }
                             else
                                 expect(false, "there's a steps-per-bar menu");
+                            if (auto* swing = dynamic_cast<juce::Slider*>(panel->findChildWithID("pattern-swing")))
+                            {
+                                swing->setValue(40.0, juce::sendNotificationSync);
+                                expectEquals(project.getDrumPattern(7).swing, 40, "the slider sets the swing");
+                                expect(project.undo());
+                                expectEquals(project.getDrumPattern(7).swing, 0);
+                                expect(project.redo());
+                                panel->refresh();
+                                swing->setValue(0.0, juce::sendNotificationSync);
+                            }
+                            else
+                                expect(false, "there's a swing slider");
                             length->setValue(64.0, juce::sendNotificationSync);
                             pages->setSelectedId(4, juce::sendNotificationSync);
                             expectEquals(pages->getText(), juce::String("Steps 49-64"));
@@ -2105,7 +2145,7 @@ public:
             else
                 expect(false, "the shortened pattern can be placed");
 
-            auto destination = juce::File::createTempFile("8track-drum-patterns");
+            auto destination = juce::File::createTempFile("hachi-drum-patterns");
             expect(project.saveAs(destination, error), error);
             expect(project.load(destination, error), error);
             expect(project.getDrumPattern(7) == pattern);
@@ -2183,7 +2223,7 @@ public:
             expect(project.undo());
             expect(project.getDrumPattern(2) == pattern, "and undoes");
 
-            auto bank = project.getEdit().state.getOrCreateChildWithName("eightTrackDrumPatterns", nullptr);
+            auto bank = project.getEdit().state.getOrCreateChildWithName("hachiDrumPatterns", nullptr);
             juce::ValueTree old("drumPattern");
             old.setProperty("slot", 3, nullptr);
             old.setProperty("pad1", "b10001", nullptr);
@@ -2241,6 +2281,68 @@ public:
             auto thirtySeconds = pattern;
             thirtySeconds.stepsPerBar = 32;
             thirtySeconds.steps = 64;
+
+            beginTest("Swing makes every second step late, in patterns and the clips they place");
+            DrumPattern swung;
+            swung.steps = 17;
+            swung.swing = 50;   // a quarter of a step
+            swung.setStep(0, 2, { true });
+            swung.setStep(0, 3, { true, Hit::Accent });
+            swung.setStep(1, 4, { true, Hit::Hit, 5, Ramp::Fade });   // fills the longer step
+            swung.setStep(1, 5, { true, Hit::Flam });
+            swung.setStep(2, 16, { true, Hit::Hit, 5 });              // ends with the pattern
+            project.setDrumPattern(6, swung);
+            expect(project.getDrumPattern(6) == swung, "swing is kept");
+            auto tooMuch = swung;
+            tooMuch.swing = 400;
+            project.setDrumPattern(6, tooMuch);
+            expectEquals(project.getDrumPattern(6).swing, DrumPattern::kMaxSwing);
+            expect(project.undo());
+            if (auto* clip = project.placeDrumPattern(0, 6, beat(48)))
+            {
+                const auto starts = [&](int pad)
+                {
+                    std::vector<double> out;
+                    for (auto* n : clip->getSequence().getNotes())
+                        if (n->getNoteNumber() == DrumSampler::kFirstNote + pad)
+                            out.push_back(n->getStartBeat().inBeats());
+                    std::sort(out.begin(), out.end());
+                    return out;
+                };
+                const auto near = [](double a, double b) { return std::abs(a - b) < 1.0e-9; };
+                const auto kick = starts(0), snare = starts(1), hat = starts(2);
+                expect(kick.size() == 2 && near(kick[0], 0.5) && near(kick[1], 0.8125));
+                expect(snare.size() == 10 && near(snare[7], 1.0 + 0.3125 * 7 / 8) && near(snare[8], 1.3125)
+                       && near(snare[9], 1.3125 + DrumPattern::kFlamBeats));
+                expect(hat.size() == 8 && hat.back() < 4.25);
+                expectEquals(DrumClip::getSwing(*clip), 50);
+                const auto same = [&]
+                {
+                    for (auto [pad, step] : { std::pair { 0, 2 }, { 0, 3 }, { 1, 4 }, { 1, 5 } })
+                        if (const auto cell = DrumClip::readCell(*clip, 16, pad, step); !cell.exact || cell.step != swung.getStep(pad, step))
+                            return false;
+                    return true;
+                };
+                expect(same(), "swung notes read back as the steps they came from");
+
+                // A played-in hit moves with its step, and comes back
+                clip->getSequence().addNote(DrumSampler::kFirstNote + 4, te::BeatPosition::fromBeats(0.8325), te::BeatDuration::fromBeats(0.1), 81, 0, nullptr);
+                for (int swing : { 0, 75, 10 })
+                {
+                    DrumClip::setSwing(project, *clip, 16, swing);
+                    expectEquals(DrumClip::getSwing(*clip), swing);
+                    expect(same(), "changing the swing keeps the steps");
+                    expectWithinAbsoluteError(starts(0)[1], 0.75 + swing / 200.0 * 0.25, 1.0e-9);
+                }
+                DrumClip::setSwing(project, *clip, 16, 50);
+                expectWithinAbsoluteError(starts(4)[0], 0.8325, 1.0e-9);
+                expect(project.undo() && DrumClip::getSwing(*clip) == 10 && same(), "each change is one undo step");
+                expect(project.redo() && DrumClip::getSwing(*clip) == 50 && same());
+                expect(DrumClip::writeCell(project, *clip, 16, 5, 7, { true }));
+                expectWithinAbsoluteError(starts(5)[0], 1.8125, 1.0e-9, "new hits are swung too");
+            }
+            else
+                expect(false, "the swung pattern places");
             expectWithinAbsoluteError(thirtySeconds.lengthBeats(), 8.0, 1.0e-9, "64 thirty-seconds: 2 bars");
             auto odd = pattern;
             odd.stepsPerBar = 12;
@@ -2248,13 +2350,142 @@ public:
             expectEquals(project.getDrumPattern(5).stepsPerBar, 16, "only 8, 16 or 32");
             expectEquals(project.getDrumPattern(3).stepsPerBar, 16, "older patterns are 16 a bar");
 
-            auto destination = juce::File::createTempFile("8track-drum-hits");
+            auto destination = juce::File::createTempFile("hachi-drum-hits");
             juce::String error;
             expect(project.saveAs(destination, error), error);
             expect(project.load(destination, error), error);
             expect(project.getDrumPattern(2) == pattern, "hit types and rolls survive saving");
             expectEquals(project.getDrumPattern(4).stepsPerBar, 8, "and so does the division");
+            expect(project.getDrumPattern(6) == swung, "and the swing");
             destination.deleteRecursively();
+        }
+
+        beginTest("Every hit type, roll and ramp reads back from a clip's notes on every grid");
+        for (int perBar : DrumPattern::kStepsPerBarChoices)
+            for (int hit = 0; hit < 4; ++hit)
+                for (int roll = 0; roll < (int) DrumPattern::kRollHits.size(); ++roll)
+                    for (int ramp = 0; ramp < (roll == 0 ? 1 : 3); ++ramp)
+                    {
+                        const DrumPattern::Step step { true, (DrumPattern::Hit) hit, roll, (DrumPattern::Ramp) ramp };
+                        std::vector<DrumClip::Note> notes;
+                        DrumPattern::forEachNote(step, 4.0 / perBar, [&](double offset, double, int velocity) { notes.push_back({ offset, velocity }); });
+                        const auto cell = DrumClip::decode(notes, 4.0 / perBar);
+                        expect(cell.exact && cell.step == step);
+                    }
+
+        beginTest("The drum editor edits a clip's own notes, hit types and all");
+        {
+            AudioEngine engine;
+            Project project(engine);
+            engine.setTrackMidi(0, true);
+            juce::String error;
+            auto* placedOn = engine.setInstrument(0, DrumSampler::xmlTypeName, error);
+            expect(placedOn != nullptr, error);
+            auto* clip = project.addMidiBar(0, 0);
+            expect(clip != nullptr);
+            if (placedOn == nullptr || clip == nullptr)
+                return;
+            const auto idOf = [](const te::MidiClip& c) { return (juce::int64) c.itemID.getRawID(); };
+            const auto id = idOf(*clip);
+            expect(DrumClipEditor::samplerFor(engine, project, id) == placedOn);
+            auto& sequence = clip->getSequence();
+            using Hit = DrumPattern::Hit;
+
+            DrumClipEditor editor(engine, project);
+            editor.setSize(1000, 400);
+            editor.setClip(id);
+            auto click = [&](int pad, int step)
+            {
+                const auto p = editor.cellBounds(pad, step).getCentre().toFloat();
+                const auto now = juce::Time::getCurrentTime();
+                editor.mouseDown({ juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+                                   0, 0, 0, 0, 0, &editor, &editor, now, p, now, 1, false });
+            };
+            auto at = [&](int pad, int step) { return DrumClip::readCell(*clip, 16, pad, step); };
+
+            click(1, 4);
+            expectEquals(sequence.getNumNotes(), 1);
+            expectEquals(sequence.getNote(0)->getNoteNumber(), DrumSampler::kFirstNote + 1);
+            expectWithinAbsoluteError(sequence.getNote(0)->getStartBeat().inBeats(), 1.0, 1.0e-6);
+            click(1, 4);
+            expect(at(1, 4).step.hit == Hit::Accent);
+            click(1, 4);
+            expect(at(1, 4).step.hit == Hit::Flam && at(1, 4).exact);
+            expectEquals(sequence.getNumNotes(), 2, "a flam is two notes");
+            click(1, 4);
+            expect(at(1, 4).step.hit == Hit::Ghost);
+            expectEquals(sequence.getNumNotes(), 1);
+            expect(project.undo());
+            expect(at(1, 4).step.hit == Hit::Flam, "each click is one undo step");
+            expect(project.redo());
+            click(1, 4);
+            expectEquals(sequence.getNumNotes(), 0);
+
+            expect(DrumClip::writeCell(project, *clip, 16, 2, 15, { true, Hit::Accent, 5, DrumPattern::Ramp::Swell }));
+            expectEquals(sequence.getNumNotes(), 8);
+            expect(!DrumClip::writeCell(project, *clip, 16, 2, 16, { true }), "past the clip's end");
+
+            // A played-in hit keeps its timing and velocity until its own step is edited.
+            sequence.addNote(DrumSampler::kFirstNote + 3, te::BeatPosition::fromBeats(0.58), te::BeatDuration::fromBeats(0.1), 81, 0, nullptr);
+            sequence.addNote(90, te::BeatPosition::fromBeats(0.5), te::BeatDuration::fromBeats(0.1), 81, 0, nullptr);
+            expect(!at(3, 2).exact && at(3, 2).step.on);
+            click(3, 3);
+            expect(!at(3, 2).exact, "editing the next step leaves it alone");
+            DrumClip::clear(project, *clip);
+            expectEquals(sequence.getNumNotes(), 1, "clearing leaves notes that aren't on pads");
+            expect(project.undo());
+            expectEquals(sequence.getNumNotes(), 11);
+
+            auto* division = dynamic_cast<juce::ComboBox*>(editor.findChildWithID("drum-clip-division"));
+            expect(division != nullptr);
+            if (division != nullptr)
+                division->setSelectedId(32, juce::sendNotificationSync);
+            expectEquals(DrumClip::getStepsPerBar(*clip), 32);
+            expectEquals(sequence.getNumNotes(), 11, "the grid doesn't change the notes");
+            editor.setSize(2000, 400);
+            click(0, 31);
+            if (auto* swing = dynamic_cast<juce::Slider*>(editor.findChildWithID("drum-clip-swing")))
+            {
+                swing->setValue(30.0, juce::sendNotificationSync);
+                expectEquals(DrumClip::getSwing(*clip), 30, "the slider sets the clip's swing");
+                expect(project.undo());
+                editor.refresh();
+                expectWithinAbsoluteError(swing->getValue(), 0.0, 1.0e-9, "and follows undo");
+            }
+            else
+                expect(false, "there's a swing slider");
+            expect(DrumClip::readCell(*clip, 32, 0, 31).exact && DrumClip::readCell(*clip, 32, 0, 31).step == DrumPattern::Step { true });
+
+            beginTest("Extending a clip adds drum steps, a pattern opens on its own grid, and other instruments get the piano roll");
+            expect(!DrumClip::writeCell(project, *clip, 16, 0, 20, { true }));
+            expect(project.perform([&](Arrangement& a) { return a.trimEnd(id, 2 * engine.getSamplesPerBar()); }));
+            expect(DrumClip::writeCell(project, *clip, 16, 0, 20, { true }));
+
+            DrumPattern pattern;
+            pattern.stepsPerBar = 32;
+            pattern.setStep(0, 0, { true });
+            pattern.setStep(0, 1, { true });
+            project.setDrumPattern(0, pattern);
+            auto* dropped = project.placeDrumPattern(0, 0, te::BeatPosition::fromBeats(12));
+            expect(dropped != nullptr);
+            if (dropped != nullptr)
+            {
+                expectEquals(DrumClip::getStepsPerBar(*dropped), 32);
+                expectEquals((int) DrumClip::read(*dropped, 32).size(), 2);
+            }
+
+            int toRoll = 0, closed = 0;
+            editor.onShowPianoRoll = [&](juce::int64 shown) { toRoll += shown == id ? 1 : 0; };
+            editor.onClose = [&] { ++closed; };
+            editor.refresh();
+            expect(toRoll == 0 && closed == 0);
+            expect(engine.setInstrument(0, AnalogSynth::xmlTypeName, error) != nullptr, error);
+            expect(DrumClipEditor::samplerFor(engine, project, id) == nullptr);
+            editor.refresh();
+            expectEquals(toRoll, 1);
+            expect(project.perform([&](Arrangement& a) { return a.removeClip(id); }));
+            editor.refresh();
+            expectEquals(closed, 1);
         }
 
         beginTest("Factory drum kits load all pads and preview through the stopped transport");
@@ -2372,7 +2603,7 @@ public:
                 }
 
                 expect(drums->loadPad(0, {}, error), error);
-                const auto destination = juce::File::createTempFile("8track-factory-drums");
+                const auto destination = juce::File::createTempFile("hachi-factory-drums");
                 expect(project.saveAs(destination, error), error);
                 expect(project.load(destination, error), error);
                 if (auto* reopened = dynamic_cast<DrumSampler*>(engine.getInstrument(0)))
@@ -2501,7 +2732,7 @@ public:
 class MetronomeModeTests : public juce::UnitTest
 {
 public:
-    MetronomeModeTests() : UnitTest("Metronome modes", "8track") {}
+    MetronomeModeTests() : UnitTest("Metronome modes", "hachi") {}
 
     void runTest() override
     {
@@ -2516,7 +2747,7 @@ public:
         io.prepareToPlay(settings.sampleRate, settings.blockSize);
         devices.dispatchPendingUpdates();
         Project project(engine);
-        auto dir = juce::File::createTempFile("8track-metronome");
+        auto dir = juce::File::createTempFile("hachi-metronome");
         dir.createDirectory();
         auto source = writeWav(dir.getChildFile("guide.wav"), settings.sampleRate, 5 * 48000, 0.125f);
         juce::String error;
@@ -2613,7 +2844,7 @@ static MetronomeModeTests metronomeModeTests;
 class LyricLayoutTests : public juce::UnitTest
 {
 public:
-    LyricLayoutTests() : UnitTest("Lyric rows", "8track") {}
+    LyricLayoutTests() : UnitTest("Lyric rows", "hachi") {}
 
     void runTest() override
     {
@@ -2633,7 +2864,7 @@ static LyricLayoutTests lyricLayoutTests;
 class PluginWindowRequestTests : public juce::UnitTest
 {
 public:
-    PluginWindowRequestTests() : UnitTest("Plugin windows", "8track") {}
+    PluginWindowRequestTests() : UnitTest("Plugin windows", "hachi") {}
 
     void runTest() override
     {
@@ -2687,7 +2918,7 @@ static PluginWindowRequestTests pluginWindowRequestTests;
 class TunerTests : public juce::UnitTest
 {
 public:
-    TunerTests() : UnitTest("Tuner", "8track") {}
+    TunerTests() : UnitTest("Tuner", "hachi") {}
 
     void runTest() override
     {
@@ -2799,7 +3030,7 @@ static TunerTests tunerTests;
 class PianoRollTests : public juce::UnitTest
 {
 public:
-    PianoRollTests() : UnitTest("Piano roll", "8track") {}
+    PianoRollTests() : UnitTest("Piano roll", "hachi") {}
 
     void runTest() override
     {
@@ -2943,13 +3174,106 @@ public:
         }
         expect(project.undo());
         expectEquals(notes.getNumNotes(), 2);
+
+        testKeyboard();
+    }
+
+    void testKeyboard()
+    {
+        beginTest("Clicking the keyboard plays the track's instrument while stopped, and releasing stops it");
+        AudioEngine engine;
+        auto& dm = engine.getTracktion().getDeviceManager();
+        auto& io = dm.getHostedAudioDeviceInterface();
+        te::HostedAudioDeviceInterface::Parameters settings;
+        settings.sampleRate = 48000;
+        settings.blockSize = 128;
+        io.initialise(settings);
+        io.prepareToPlay(settings.sampleRate, settings.blockSize);
+        dm.dispatchPendingUpdates();
+        Project project(engine);
+        engine.setTrackMidi(0, true);
+        juce::String error;
+        expect(engine.setInstrument(0, AnalogSynth::xmlTypeName, error) != nullptr, error);
+        auto* midiClip = project.addMidiBar(0, 0);
+        expect(midiClip != nullptr);
+        if (midiClip == nullptr)
+            return;
+
+        struct Listener : te::AudioTrack::Listener
+        {
+            void injectLiveMidiMessage(te::AudioTrack&, const te::MidiMessageWithSource& m, bool&) override
+            {
+                sent.add((m.isNoteOn() ? 1 : -1) * m.getNoteNumber());
+            }
+            void recordedMidiMessageSentToPlugins(te::AudioTrack&, const juce::MidiMessage&) override {}
+            juce::Array<int> sent;
+        } listener;
+        auto* track = engine.getAudioTrack(0);
+        track->addListener(&listener);
+        engine.syncNow();
+        dm.dispatchPendingUpdates();
+        project.getEdit().dispatchPendingUpdatesSynchronously();
+
+        auto peak = [&](int blocks)
+        {
+            juce::AudioBuffer<float> block(2, settings.blockSize);
+            juce::MidiBuffer midi;
+            float p = 0;
+            for (int i = 0; i < blocks; ++i)
+            {
+                block.clear();
+                io.processBlock(block, midi);
+                p = juce::jmax(p, block.getMagnitude(0, settings.blockSize));
+            }
+            return p;
+        };
+        {
+            PianoRoll roll(engine, project);
+            roll.setSize(980, 406);
+            roll.setVisible(true);
+            roll.setClip((juce::int64) midiClip->itemID.getRawID());
+            const int rows = (406 - PianoRoll::kHeaderHeight - PianoRoll::kExpressionHeight) / PianoRoll::kRowHeight;
+            auto mouse = [&](int pitch, int buttons)
+            {
+                const juce::Point<float> p(20.0f, (float) (PianoRoll::kHeaderHeight + (60 + rows / 2 - pitch) * PianoRoll::kRowHeight + 4));
+                const auto now = juce::Time::getCurrentTime();
+                return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys(buttons),
+                                        0, 0, 0, 0, 0, &roll, &roll, now, p, now, 1, false);
+            };
+            constexpr int left = juce::ModifierKeys::leftButtonModifier;
+            auto waitForKeys = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil(250); };
+            peak(50);
+            expect(peak(50) < 1.0e-4f, "silent to start with");
+            roll.mouseDown(mouse(60, left));
+            expect(peak(100) > 0.005f, "the key sounds");
+            expect(engine.getState() == AudioEngine::State::Stopped);
+            roll.mouseDrag(mouse(60, left));
+            roll.mouseDrag(mouse(64, left));
+            roll.mouseUp(mouse(64, 0));
+            // Both releases are within one audio block, so they wait until a later one.
+            expect(listener.sent == juce::Array<int>({ 60, 64 }));
+            peak(20);
+            waitForKeys();
+            expect(listener.sent == juce::Array<int>({ 60, 64, -60, -64 }), "each key is pressed and released once");
+            peak(2000);
+            expect(peak(50) < 1.0e-3f, "and stops");
+
+            roll.mouseDown(mouse(62, juce::ModifierKeys::rightButtonModifier));
+            expectEquals(listener.sent.size(), 4, "a right-click plays nothing");
+            roll.mouseDown(mouse(62, left));
+            roll.setVisible(false);
+            waitForKeys();
+            expect(listener.sent.size() == 6 && listener.sent.getLast() == -62, "closing the editor releases the key");
+            expectEquals(midiClip->getSequence().getNumNotes(), 0, "playing keys adds no notes");
+        }
+        track->removeListener(&listener);
     }
 };
 
 class ShortcutTests : public juce::UnitTest
 {
 public:
-    ShortcutTests() : UnitTest("Keyboard shortcuts", "8track") {}
+    ShortcutTests() : UnitTest("Keyboard shortcuts", "hachi") {}
 
     void runTest() override
     {
@@ -3041,11 +3365,11 @@ public:
     }
 };
 
-/** 8track's own effects: in the insert slots like any plugin, and what each one does to sound. */
+/** Hachi Studio's own effects: in the insert slots like any plugin, and what each one does to sound. */
 class EffectTests : public juce::UnitTest
 {
 public:
-    EffectTests() : juce::UnitTest("Effects", "8track") {}
+    EffectTests() : juce::UnitTest("Effects", "hachi") {}
 
     static constexpr double kRate = 48000.0;
 
@@ -3148,7 +3472,7 @@ public:
     void runTest() override
     {
         AudioEngine engine;
-        auto dir = juce::File::createTempFile("8track-effects");
+        auto dir = juce::File::createTempFile("hachi-effects");
         dir.createDirectory();
         {
             Project project(engine);
@@ -3182,7 +3506,7 @@ public:
                         return p;
                 return nullptr;
             };
-            expect(engine.addEffect(7, "eightTrackNothing", error) == nullptr && error.isNotEmpty());
+            expect(engine.addEffect(7, "hachiNothing", error) == nullptr && error.isNotEmpty());
             const int lastTrack = trackOf[types.back().xmlType];
             const auto before = engine.getInserts(lastTrack).size();
             edit.getUndoManager().undo();
@@ -4236,7 +4560,7 @@ public:
                 return f;
             };
 
-            beginTest("MIDI panic: a held note on 8track's instruments lets go");
+            beginTest("MIDI panic: a held note on Hachi Studio's instruments lets go");
             {
                 Standalone<AnalogSynth> syn(fresh);
                 set(syn->release, 0.1f);
@@ -4617,7 +4941,7 @@ public:
 
                 // MIDI effects come before the instrument, the rest after it.
                 engine.setTrackMidi(2, true);
-                expect(engine.setInstrument(2, "eightTrackAnalogSynth", err) != nullptr, err);
+                expect(engine.setInstrument(2, "hachiAnalogSynth", err) != nullptr, err);
                 te::Plugin::Ptr filter = engine.addEffect(2, FilterEffect::xmlTypeName, err);
                 te::Plugin::Ptr arp;
                 for (auto& type : EffectPlugin::getTypes())
@@ -4749,13 +5073,13 @@ static MidiTrackTests midiTrackTests;
 static AutomationTests automationTests;
 static EffectTests effectTests;
 
-/** How much of one core each of 8track's effects and instruments takes, at its default settings
-    and at its heaviest factory preset. Not part of the normal run: EIGHTTRACK_BENCH=1 runs it
+/** How much of one core each of Hachi Studio's effects and instruments takes, at its default settings
+    and at its heaviest factory preset. Not part of the normal run: HACHI_BENCH=1 runs it
     (in a Release build, for numbers that mean anything). */
 class BenchmarkTests : public juce::UnitTest
 {
 public:
-    BenchmarkTests() : juce::UnitTest("Benchmark", "8track-bench") {}
+    BenchmarkTests() : juce::UnitTest("Benchmark", "hachi-bench") {}
 
     static constexpr double kRate = 48000.0;
     static constexpr int kBlock = 256;
@@ -4800,8 +5124,8 @@ public:
         double total = 0.0;
         for (auto& type : EffectPlugin::getTypes())
         {
-            if (auto* only = std::getenv("EIGHTTRACK_BENCH_ONLY"); only != nullptr && type.name != only)
-                continue;   // EIGHTTRACK_BENCH_ONLY="Analog Synth": just that one
+            if (auto* only = std::getenv("HACHI_BENCH_ONLY"); only != nullptr && type.name != only)
+                continue;   // HACHI_BENCH_ONLY="Analog Synth": just that one
             auto plugin = edit.getPluginCache().createNewPlugin(type.xmlType, {});
             auto* effect = dynamic_cast<EffectPlugin*>(plugin.get());
             if (effect == nullptr)
@@ -4839,11 +5163,11 @@ static BenchmarkTests benchmarkTests;
 class BounceTests : public juce::UnitTest
 {
 public:
-    BounceTests() : juce::UnitTest("Bounce", "8track") {}
+    BounceTests() : juce::UnitTest("Bounce", "hachi") {}
 
     void runTest() override
     {
-        auto dir = juce::File::createTempFile("8track-bounce");
+        auto dir = juce::File::createTempFile("hachi-bounce");
         dir.createDirectory();
         AudioEngine engine;
         const double sr = engine.getSampleRate();
@@ -5015,6 +5339,334 @@ public:
 
 static BounceTests bounceTests;
 
+//==============================================================================
+class SongLibraryTests : public juce::UnitTest
+{
+public:
+    SongLibraryTests() : juce::UnitTest("Song library", "hachi") {}
+
+    void runTest() override
+    {
+        const auto dir = juce::File::createTempFile("hachi-library");
+        const auto root = dir.getChildFile("projects");
+        root.createDirectory();
+        juce::PropertiesFile::Options options;
+        juce::PropertiesFile settings(dir.getChildFile("settings.xml"), options);
+        juce::String error;
+        const auto name = juce::String::fromUTF8("Sigur R\xc3\xb3s <\"&> Co");
+
+        AudioEngine engine;
+        Project project(engine);
+
+        beginTest("The artist saves with the song");
+        expect(project.getArtist().isEmpty());
+        project.setArtist("  ");
+        expect(!project.isDirty());
+        project.setArtist(" " + name + "\n");
+        expectEquals(project.getArtist(), name);
+        expect(project.isDirty());
+        const auto first = root.getChildFile("First");
+        expect(project.saveAs(first, error), error);
+        expect(!project.isDirty());
+        project.newProject();
+        expect(project.getArtist().isEmpty());
+        expect(project.load(first, error), error);
+        expectEquals(project.getArtist(), name);
+        expect(!project.isDirty());
+        expectEquals(SongLibrary::readArtist(first.getChildFile(Project::kProjectFileName)), name);
+
+        const auto make = [&](const juce::File& folder, const juce::String& artist)
+        {
+            project.newProject();
+            project.setArtist(artist);
+            expect(project.saveAs(folder, error), error);
+        };
+        make(root.getChildFile("Song 10"), "beta");
+        make(root.getChildFile("Beta - Song 2"), "Beta");
+        make(root.getChildFile("Alpha").getChildFile("Nested"), "Alpha");
+        make(root.getChildFile("Nobody's"), "");
+        make(root.getChildFile(".hidden"), "Hidden");
+        const auto outside = dir.getChildFile("Outside");
+        make(outside, "Alpha");
+        root.getChildFile("Not a project").createDirectory();
+
+        beginTest("Songs are grouped by artist");
+        SongLibrary library(root, settings);
+        const auto describe = [&]
+        {
+            juce::StringArray parts;
+            for (const auto& artist : library.artists())
+            {
+                juce::StringArray songs;
+                for (const auto& song : artist.songs)
+                    songs.add(SongLibrary::nameUnderArtist(song));
+                parts.add((artist.name.isEmpty() ? juce::String("-") : artist.name.toLowerCase()) + ": " + songs.joinIntoString(", "));
+            }
+            return parts.joinIntoString("; ");
+        };
+        expectEquals(describe(), "alpha: Nested; beta: Song 2, Song 10; " + name.toLowerCase() + ": First; -: Nobody's");
+        expectEquals(library.artistNames().size(), 3);
+
+        beginTest("Recent songs: latest first, once each, known when outside the folder");
+        expect(library.recent().empty());
+        library.songUsed(first);
+        library.songUsed(outside);
+        library.songUsed(first);
+        expectEquals((int) library.recent().size(), 2);
+        expect(library.recent()[0].folder == first && library.recent()[1].folder == outside);
+        expectEquals(SongLibrary::nameWithArtist(library.recent()[1]), juce::String("Outside - Alpha"));
+        expect(describe().startsWith("alpha: Nested, Outside;"));
+
+        beginTest("Remembered next time, and a change of artist or a deleted song is noticed");
+        {
+            SongLibrary again(root, settings);
+            expectEquals((int) again.recent().size(), 2);
+        }
+        expect(project.load(outside, error), error);
+        project.setArtist("Gamma");
+        expect(project.save(error), error);
+        first.deleteRecursively();
+        library.refresh();
+        expectEquals((int) library.recent().size(), 1);
+        expectEquals(describe(), juce::String("alpha: Nested; beta: Song 2, Song 10; gamma: Outside; -: Nobody's"));
+
+        beginTest("Renaming a song keeps its audio, undo and place in the lists");
+        {
+            const auto wav = writeWav(dir.getChildFile("source.wav"), engine.getSampleRate(), (int) engine.getSampleRate(), 0.5f);
+            project.newProject();
+            const auto before = root.getChildFile("Before"), after = root.getChildFile("After");
+            expect(project.saveAs(before, error), error);
+            library.songUsed(before);
+            expect(project.importAudio(wav, 0, 0, error), error);
+            expect(project.save(error), error);
+            expect(project.importAudio(wav, 1, 0, error), error);
+
+            expect(!project.rename("Alpha", error), "another folder is there");
+            expect(!project.rename("../Elsewhere", error) && !project.rename(" ", error));
+            expect(project.getFolder() == before && before.isDirectory());
+
+            const auto inSong = [&](const juce::File& folder, int track)
+            {
+                const auto& clips = project.getArrangement().tracks[(size_t) track];
+                return clips.size() == 1 && clips.front().file.existsAsFile() && clips.front().file.isAChildOf(folder)
+                    && clips.front().sourceLength > 0;
+            };
+            expect(project.rename("After", error), error);
+            library.songMoved(before, after);
+            expect(!before.exists() && project.getFolder() == after && project.getName() == "After");
+            expect(project.isDirty(), "the second import still isn't saved");
+            expect(inSong(after, 0) && inSong(after, 1));
+            auto* clip = dynamic_cast<te::WaveAudioClip*>(engine.getAudioTrack(0)->getClips().getFirst());
+            expect(clip != nullptr && clip->getAudioFile().getFile().isAChildOf(after), "playback uses the new place");
+            expect(project.undo() && project.getArrangement().tracks[1].empty());
+            expect(project.redo() && inSong(after, 1));
+            expect(library.recent()[0].folder == after && library.recent()[0].name == "After");
+
+            expect(project.rename("AFTER", error), error);   // only the case
+            expectEquals(root.findChildFiles(juce::File::findDirectories, false, "AFTER").size(), 1);
+            expectEquals(project.getName(), juce::String("AFTER"));
+            expect(project.save(error), error);
+            expect(project.load(root.getChildFile("AFTER"), error), error);
+            expect(inSong(root.getChildFile("AFTER"), 0) && inSong(root.getChildFile("AFTER"), 1));
+            expectEquals((int) root.findChildFiles(juce::File::findDirectories, false, "Before").size(), 0);
+            project.newProject();
+            root.getChildFile("AFTER").deleteRecursively();
+            library.refresh();
+        }
+
+        beginTest("Clearing the recent songs keeps the artists, and the list has a limit");
+        library.clearRecent();
+        expect(library.recent().empty());
+        expect(describe().contains("gamma: Outside"));
+        for (int i = 0; i < SongLibrary::kMaxRecent + 3; ++i)
+        {
+            const auto folder = root.getChildFile("Copy " + juce::String(i));
+            expect(outside.copyDirectoryTo(folder));
+            library.songUsed(folder);
+        }
+        expectEquals((int) library.recent().size(), SongLibrary::kMaxRecent);
+        dir.deleteRecursively();
+    }
+};
+
+static SongLibraryTests songLibraryTests;
+
+//==============================================================================
+class ZoomScrollBarTests : public juce::UnitTest
+{
+public:
+    ZoomScrollBarTests() : juce::UnitTest("Zoom scroll bar", "hachi") {}
+
+    void runTest() override
+    {
+        using Geometry = ZoomScrollBar::Geometry;
+
+        beginTest("A wide thumb's handle follows the mouse");
+        const Geometry wide { 1000.0, 120.0, 30.0, 60.0 };
+        expectWithinAbsoluteError(wide.thumbX(), 250.0, 1e-6);
+        expectWithinAbsoluteError(wide.thumbWidth(), 500.0, 1e-6);
+        Geometry after = wide;
+        after.visible = wide.visibleAfterWidening(-100.0);
+        expectWithinAbsoluteError(after.thumbX(), 250.0, 1e-6);
+        expectWithinAbsoluteError(after.thumbWidth(), 400.0, 1e-6);
+        expectWithinAbsoluteError(wide.startAfterMove(100.0), 42.0, 1e-6);
+        expectWithinAbsoluteError(wide.startAfterMove(9999.0), 60.0, 1e-6);
+
+        beginTest("Zooming goes on past the narrowest thumb, smoothly and reversibly");
+        double last = wide.visible;
+        for (int pixels = 1; pixels < 900; ++pixels)
+        {
+            const double visible = wide.visibleAfterWidening(-pixels);
+            expect(visible > 0.0 && visible < last && visible > last * 0.97);
+            last = visible;
+        }
+        Geometry narrow = wide;
+        narrow.visible = 0.2;
+        expectWithinAbsoluteError(narrow.thumbWidth(), ZoomScrollBar::kMinThumb, 1e-6);
+        for (const double pixels : { -30.0, 20.0, 400.0 })
+        {
+            Geometry there = narrow;
+            there.visible = narrow.visibleAfterWidening(pixels);
+            expectWithinAbsoluteError(there.visibleAfterWidening(-pixels), narrow.visible, 1e-6);
+        }
+
+        beginTest("Both handles can be reached however far in or out the view is");
+        for (const double visible : { 0.01, 5.0, 120.0 })
+        {
+            ZoomScrollBar bar;
+            bar.setSize(1000, ZoomScrollBar::kHeight);
+            bar.setRange(120.0, 0.0, visible);
+            const Geometry g { 1000.0, 120.0, 0.0, visible };
+            expect(bar.partAt(3.0f) == ZoomScrollBar::Part::leftHandle);
+            expect(bar.partAt((float) g.thumbWidth() - 3.0f) == ZoomScrollBar::Part::rightHandle);
+            expect(bar.partAt((float) g.thumbWidth() * 0.5f) == ZoomScrollBar::Part::thumb);
+        }
+    }
+};
+
+static ZoomScrollBarTests zoomScrollBarTests;
+
+class LegacyNamesTests : public juce::UnitTest
+{
+public:
+    LegacyNamesTests() : juce::UnitTest("Legacy names", "hachi") {}
+
+    /** Text as 8track would have written it. */
+    static juce::String asOld(juce::String text)
+    {
+        for (int t = 1; t <= 8; ++t)
+        {
+            const juce::String now = "Hachi Studio Track " + juce::String(t), then = "8track Track " + juce::String(t);
+            text = text.replace("vmidiin_" + juce::String::toHexString(now.hashCode()), "vmidiin_" + juce::String::toHexString(then.hashCode()))
+                       .replace(now, then);
+        }
+        return text.replace("hachiMainOutput", "8trackMainOutput").replace("HACHI_", "EIGHTTRACK_").replace("hachi", "eightTrack");
+    }
+
+    void runTest() override
+    {
+        const auto dir = juce::File::createTempFile("hachi-legacy");
+        dir.createDirectory();
+        const juce::ScopeGuard cleanup { [&] { dir.deleteRecursively(); } };
+
+        beginTest("A song saved by 8track opens with everything it had, and the old file is kept");
+        {
+            AudioEngine engine;
+            Project project(engine);
+            juce::String error;
+            engine.setTrackMidi(2, true);
+            expect(engine.setInstrument(2, AnalogSynth::xmlTypeName, error) != nullptr, error);
+            expect(project.addMidiBar(2, 0) != nullptr);
+            expect(engine.addEffect(0, FilterEffect::xmlTypeName, error) != nullptr, error);
+            engine.setTrackRoute(1, AudioEngine::Route::Main, false);
+            engine.setLanesOpen(0, true);
+            engine.assignMidi("volume", 1, 20);
+            DrumPattern pattern;
+            pattern.setStep(0, 3, { true, DrumPattern::Hit::Flam });
+            project.setDrumPattern(1, pattern);
+            project.setArtist("Someone");
+            project.setLyricDraft("my eightTrack 8track lyric");
+            const auto folder = dir.getChildFile("Song");
+            expect(project.saveAs(folder, error), error);
+
+            const auto newFile = folder.getChildFile(Project::kProjectFileName), oldFile = folder.getChildFile("project.8track");
+            const auto oldText = asOld(newFile.loadFileAsString());
+            expect(oldText.contains("eightTrackAnalogSynth") && oldText.contains("8trackMainOutput") && oldText.contains("EIGHTTRACK_MIDI_ASSIGN")
+                   && !oldText.contains("hachi"));
+            oldFile.replaceWithText(oldText);
+            newFile.deleteFile();
+            expect(SongLibrary::projectFileIn(folder) == oldFile);
+            expectEquals(SongLibrary::readArtist(oldFile), juce::String("Someone"));
+
+            project.newProject();
+            expect(project.load(folder, error), error);
+            expect(newFile.existsAsFile() && oldFile.loadFileAsString() == oldText);
+            expect(engine.isTrackMidi(2));
+            expect(dynamic_cast<AnalogSynth*>(engine.getInstrument(2)) != nullptr);
+            expectEquals((int) project.getArrangement().tracks[2].size(), 1);
+            expect(engine.getInserts(0).size() == 1 && dynamic_cast<FilterEffect*>(engine.getInserts(0)[0]) != nullptr);
+            expect(!engine.hasTrackRoute(1, AudioEngine::Route::Main) && engine.hasTrackRoute(0, AudioEngine::Route::Main));
+            expectEquals((int) engine.getMidiAssignments().size(), 1);
+            expect(project.getDrumPattern(1) == pattern);
+            expectEquals(project.getArtist(), juce::String("Someone"));
+            expectEquals(project.getLyricDraft(), juce::String("my eightTrack 8track lyric"), "words the user wrote are left alone");
+            const auto text = newFile.loadFileAsString();
+            expect(!text.contains("EIGHTTRACK") && !text.contains("8trackMainOutput") && !text.contains("\"8track Track"));
+            project.newProject();
+        }
+
+        beginTest("Settings, presets and songs come over once, and the old settings and presets stay");
+        {
+            const LegacyNames::Folders f { dir.getChildFile("old/settings"), dir.getChildFile("new/settings"),
+                                           dir.getChildFile("old/Presets"), dir.getChildFile("new/Presets"),
+                                           dir.getChildFile("8track-projects"), dir.getChildFile("Hachi Studio Projects") };
+            f.newPresets.getParentDirectory().createDirectory();
+            expect(!LegacyNames::needsMigration(f));
+            f.oldSettings.createDirectory();
+            f.oldSettings.getChildFile("Settings.xml").replaceWithText("recent=" + f.oldSongs.getFullPathName() + "/A\nname=8track Track 3\nx=eightTrackEq", false, false, "\n");
+            f.oldSettings.getChildFile("audioDevice.xml").replaceWithText("device");
+            const auto oldPreset = f.oldPresets.getChildFile("Limiter/Mine.8trackpreset");
+            oldPreset.getParentDirectory().createDirectory();
+            oldPreset.replaceWithText("<PRESET type=\"eightTrackLimiter\" name=\"Mine\" version=\"1\"/>");
+            f.oldSongs.getChildFile("A").createDirectory();
+            f.oldSongs.getChildFile("A/project.8track").replaceWithText("song");
+
+            expect(LegacyNames::needsMigration(f));
+            const auto result = LegacyNames::migrate(f);
+            expect(result.wasOk(), result.getErrorMessage());
+            expect(!LegacyNames::needsMigration(f));
+            expectEquals(f.newSettings.getChildFile("Settings.xml").loadFileAsString(),
+                         "recent=" + f.newSongs.getFullPathName() + "/A\nname=Hachi Studio Track 3\nx=hachiEq");
+            expect(f.newSettings.getChildFile("audioDevice.xml").existsAsFile() && f.oldSettings.getChildFile("Settings.xml").existsAsFile());
+            const auto preset = juce::XmlDocument::parse(f.newPresets.getChildFile("Limiter/Mine.hachipreset"));
+            expect(preset != nullptr && preset->getStringAttribute("type") == "hachiLimiter" && preset->getStringAttribute("name") == "Mine");
+            expect(oldPreset.existsAsFile() && !f.newPresets.getChildFile("Limiter/Mine.8trackpreset").exists());
+            expect(f.newSongs.getChildFile("A/project.8track").existsAsFile() && !f.oldSongs.exists());
+        }
+
+        // HACHI_OLD_SONG=<folder>: check a real 8track song (a copy of it: this converts it).
+        if (const auto* path = std::getenv("HACHI_OLD_SONG"))
+        {
+            beginTest("A real 8track song");
+            AudioEngine engine;
+            Project project(engine);
+            juce::String error;
+            expect(project.load(juce::File(path), error), error);
+            int clips = 0, plugins = 0;
+            for (int t = 0; t < kNumTracks; ++t)
+            {
+                clips += (int) project.getArrangement().tracks[(size_t) t].size();
+                plugins += (int) engine.getInserts(t).size() + (engine.getInstrument(t) != nullptr ? 1 : 0);
+                for (auto* p : engine.getInserts(t))
+                    logMessage("  insert " + juce::String(t + 1) + ": " + p->getName() + (p->isMissing() ? " MISSING" : ""));
+            }
+            logMessage("OLD SONG clips " + juce::String(clips) + ", plugins " + juce::String(plugins));
+        }
+    }
+};
+
+static LegacyNamesTests legacyNamesTests;
+
 
 int main()
 {
@@ -5027,7 +5679,7 @@ int main()
     juce::ScopedJuceInitialiser_GUI juceInit;   // Tracktion needs the message manager and GUI basics
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure(false);
-    runner.runTestsInCategory(std::getenv("EIGHTTRACK_BENCH") != nullptr ? "8track-bench" : "8track");
+    runner.runTestsInCategory(std::getenv("HACHI_BENCH") != nullptr ? "hachi-bench" : "hachi");
 
     int failures = 0;
     for (int i = 0; i < runner.getNumResults(); ++i)

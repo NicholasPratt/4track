@@ -25,7 +25,7 @@ namespace
 
 //==============================================================================
 // EQ
-const char* EqEffect::xmlTypeName = "eightTrackEq";
+const char* EqEffect::xmlTypeName = "hachiEq";
 
 EqEffect::EqEffect(te::PluginCreationInfo info) : EffectPlugin(info)
 {
@@ -207,7 +207,7 @@ void EqEffect::applyToBuffer(const te::PluginRenderContext& fc)
 
 //==============================================================================
 // De-Esser
-const char* DeEsserEffect::xmlTypeName = "eightTrackDeEsser";
+const char* DeEsserEffect::xmlTypeName = "hachiDeEsser";
 
 DeEsserEffect::DeEsserEffect(te::PluginCreationInfo info) : EffectPlugin(info)
 {

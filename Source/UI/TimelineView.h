@@ -7,6 +7,8 @@
 /** Horizontal mapping between timeline samples and pixels, shared by the ruler and the lanes. */
 struct TimelineView
 {
+    static constexpr double kMinSamplesPerPixel = 8.0, kMaxSamplesPerPixel = 20000.0;
+
     double samplesPerPixel = 400.0;
     double viewStart = 0.0;   // sample at x = 0
     bool snapOn = true;
@@ -17,7 +19,7 @@ struct TimelineView
     void zoomAround(float x, double factor)
     {
         const double anchor = viewStart + (double) x * samplesPerPixel;
-        samplesPerPixel = juce::jlimit(8.0, 20000.0, samplesPerPixel * factor);
+        samplesPerPixel = juce::jlimit(kMinSamplesPerPixel, kMaxSamplesPerPixel, samplesPerPixel * factor);
         viewStart = juce::jmax(0.0, anchor - (double) x * samplesPerPixel);
     }
 };

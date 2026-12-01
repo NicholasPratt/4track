@@ -9,7 +9,7 @@
 namespace te = tracktion;
 
 /**
-    8track's own effects: Noise Gate, Delay, Auto Pan, Filter and Pitch Shifter.
+    Hachi Studio's own effects: Noise Gate, Delay, Auto Pan, Filter and Pitch Shifter.
 
     They're Tracktion plugins, so they go in the same insert slots as VST3/AU effects and
     get the same things for free: every control can be automated and MIDI-assigned, and
@@ -100,7 +100,7 @@ public:
         into the project like recordings. Resolve them with te::SourceFileReference. */
     struct FileReference { juce::ValueTree state; juce::Identifier property; };
     virtual void getFileReferences(std::vector<FileReference>&) {}
-    /** Every file reference of 8track's effects in an Edit. */
+    /** Every file reference of Hachi Studio's effects in an Edit. */
     static std::vector<FileReference> findFileReferences(te::Edit&);
 
     // Presets (see Presets.h). A preset keeps every control, the properties named by

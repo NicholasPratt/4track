@@ -101,7 +101,7 @@ private:
     int nextPreviewStep = 0;
     double nextPreviewSample = 0.0;
     struct PreviewNote { double at = 0; int pad = 0, velocity = 0; };   // at: samples from this block's start
-    std::array<PreviewNote, kPads * 9> previewNotes {};   // a step's notes: up to 8 roll hits and a flam's grace a pad
+    std::array<PreviewNote, kPads * 18> previewNotes {};   // two steps' notes (swing overlaps them): up to 8 roll hits and a flam's grace a pad
     int previewNoteCount = 0;
     std::atomic<int> playingStep { -1 };
     juce::uint32 counter = 0;

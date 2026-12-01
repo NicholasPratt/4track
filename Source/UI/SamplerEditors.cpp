@@ -255,7 +255,7 @@ void DrumSamplerEditor::layout()
 {
     if (patternsVisible)
     {
-        setSize(1040, kMargin + 34 + DrumSequencer::kHeight);
+        setSize(1130, kMargin + 34 + DrumSequencer::kHeight);
         return;
     }
     const int width = juce::jmax(padControls->naturalWidth(), kitControls.naturalWidth(),

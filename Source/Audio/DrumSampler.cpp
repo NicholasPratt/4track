@@ -27,7 +27,7 @@ namespace
     };
 }
 
-const char* DrumSampler::xmlTypeName = "eightTrackDrumSampler";
+const char* DrumSampler::xmlTypeName = "hachiDrumSampler";
 
 DrumSampler::DrumSampler(te::PluginCreationInfo info) : EffectPlugin(info)
 {

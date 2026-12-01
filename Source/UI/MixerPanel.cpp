@@ -258,15 +258,15 @@ void InsertSlots::showAddMenu()
         if (!type.isInstrument)
             effects.add(type);
 
-    constexpr int kFirstEffect = 1000;   // 8track's own effects; KnownPluginList's ids are far above
-    // 8track's own: effects everywhere; on the 8 tracks, its instruments and MIDI effects too.
+    constexpr int kFirstEffect = 1000;   // Hachi Studio's own effects; KnownPluginList's ids are far above
+    // Hachi Studio's own: effects everywhere; on the 8 tracks, its instruments and MIDI effects too.
     // Those need a MIDI track, so on an empty audio track picking one makes it one.
     const bool isTrack = juce::isPositiveAndBelow(index, kNumTracks);
     const bool midiTrack = engine.isTrackMidi(index);
     const bool canBecomeMidi = isTrack && !midiTrack && project.getArrangement().tracks[(size_t) index].empty();
     const auto builtIn = EffectPlugin::getTypes();
     juce::PopupMenu menu;
-    menu.addSectionHeader("8track");
+    menu.addSectionHeader("Hachi Studio");
     for (size_t i = 0; i < builtIn.size(); ++i)
         if (builtIn[i].kind == EffectPlugin::Kind::Effect)
             menu.addItem(juce::PopupMenu::Item(builtIn[i].name).setID(kFirstEffect + (int) i));
@@ -274,7 +274,7 @@ void InsertSlots::showAddMenu()
     {
         const bool usable = midiTrack || canBecomeMidi;
         const juce::String why = midiTrack ? juce::String() : canBecomeMidi ? " (makes this a MIDI track)" : " (MIDI tracks only)";
-        menu.addSectionHeader("8track Instruments" + why);
+        menu.addSectionHeader("Hachi Studio Instruments" + why);
         auto* current = engine.getInstrument(index);
         for (size_t i = 0; i < builtIn.size(); ++i)
             if (builtIn[i].kind == EffectPlugin::Kind::Instrument)
@@ -282,7 +282,7 @@ void InsertSlots::showAddMenu()
                                  .setID(kFirstEffect + (int) i)
                                  .setEnabled(usable)
                                  .setTicked(current != nullptr && current->getPluginType() == builtIn[i].xmlType));
-        menu.addSectionHeader("8track MIDI Effects" + why);
+        menu.addSectionHeader("Hachi Studio MIDI Effects" + why);
         for (size_t i = 0; i < builtIn.size(); ++i)
             if (builtIn[i].kind == EffectPlugin::Kind::MidiEffect)
                 menu.addItem(juce::PopupMenu::Item(builtIn[i].name).setID(kFirstEffect + (int) i).setEnabled(usable));

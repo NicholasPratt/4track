@@ -20,7 +20,7 @@ namespace
 }
 
 //==============================================================================
-const char* CompressorEffect::xmlTypeName = "eightTrackCompressor";
+const char* CompressorEffect::xmlTypeName = "hachiCompressor";
 
 CompressorEffect::CompressorEffect(te::PluginCreationInfo info) : KeyedEffect(info)
 {
@@ -242,7 +242,7 @@ std::vector<EffectPlugin::Selector> KeyedEffect::getSelectors()
 }
 
 //==============================================================================
-const char* LimiterEffect::xmlTypeName = "eightTrackLimiter";
+const char* LimiterEffect::xmlTypeName = "hachiLimiter";
 
 LimiterEffect::LimiterEffect(te::PluginCreationInfo info) : EffectPlugin(info)
 {

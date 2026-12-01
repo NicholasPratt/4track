@@ -4,7 +4,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 /**
-    What 8track's sample players share: a loaded sample, a slot that swaps samples while the
+    What Hachi Studio's sample players share: a loaded sample, a slot that swaps samples while the
     audio thread plays them, and a recorder that captures an audio input.
 */
 struct Sample : juce::ReferenceCountedObject

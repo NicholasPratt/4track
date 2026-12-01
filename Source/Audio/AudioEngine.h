@@ -16,7 +16,7 @@ namespace te = tracktion;
 class MainOutputGate;
 
 /**
-    The audio side of 8track, built on Tracktion Engine.
+    The audio side of Hachi Studio, built on Tracktion Engine.
 
     Tracktion owns the audio device, the transport, recording (punch, count-in,
     click, latency compensation) and the mixer, which is a chain of Tracktion
@@ -85,7 +85,7 @@ public:
     void setInputPaired(int firstChannel, bool stereo);
 
     /** The Edit being played. Set by Project whenever it creates or loads one (nullptr
-        before that Edit is deleted). A fresh Edit gets 8track's default track names,
+        before that Edit is deleted). A fresh Edit gets Hachi Studio's default track names,
         colours and count-in. */
     void attachEdit(te::Edit* edit, bool freshEdit = false);
     te::Edit* getEdit() const { return edit; }
@@ -147,7 +147,7 @@ public:
         effects stay ahead of the instrument, so they only move among themselves. */
     bool canMoveInsert(int track, int from, int to) const;
     bool moveInsert(int track, int from, int to);
-    /** Adds one of 8track's own effects (EffectPlugin::getTypes()) after the track's other
+    /** Adds one of Hachi Studio's own effects (EffectPlugin::getTypes()) after the track's other
         inserts, as one undo step. */
     te::Plugin* addEffect(int track, const juce::String& effectType, juce::String& error);
 
@@ -157,7 +157,7 @@ public:
     te::Plugin* getInstrument(int track) const;
     /** Loads an instrument plugin and makes it the track's instrument (replacing any other), as one undo step. */
     te::Plugin* setInstrument(int track, const juce::PluginDescription&, juce::String& error);
-    /** Makes one of 8track's own instruments (EffectPlugin::getTypes()) the track's instrument. */
+    /** Makes one of Hachi Studio's own instruments (EffectPlugin::getTypes()) the track's instrument. */
     te::Plugin* setInstrument(int track, const juce::String& instrumentType, juce::String& error);
     void removeInstrument(int track);
     // Automation: any of a track's parameters can follow a curve. The mixer's controls come
@@ -289,7 +289,7 @@ public:
     LoopRecord getLoopRecord() const { return loopRecord; }
     static constexpr double kMinLoopSeconds = 2.0;   // Tracktion's shortest loop for recording
 
-    inline static const juce::Identifier takeListID { "eightTrackTakes" };
+    inline static const juce::Identifier takeListID { "hachiTakes" };
     inline static const juce::Identifier takePathID { "takeFile" };
     void storeTakes(te::WaveAudioClip&, const juce::Array<juce::File>&);
     void keepLastFullPass(te::WaveAudioClip&);
@@ -303,7 +303,7 @@ public:
     void setPosition(juce::int64 newPosition);
     void play();
     void stop();
-    /** MIDI panic: every note off, on every instrument (8track's and plugins) and every
+    /** MIDI panic: every note off, on every instrument (Hachi Studio's and plugins) and every
         hardware MIDI output, and the sustain pedal up. Message thread. */
     void allNotesOff();
     /** Starts recording on the armed tracks. New takes are written into takeFolder.
@@ -353,7 +353,7 @@ private:
     te::Plugin* placeInsert(int track, te::Plugin::Ptr);
     te::Plugin* placeInstrument(int track, te::Plugin::Ptr);
     int midiEffectsEnd(int track) const;   // index after the MIDI effects at the head of a track's chain
-    void updateEffectTempo();   // tells 8track's effects the song tempo
+    void updateEffectTempo();   // tells Hachi Studio's effects the song tempo
     void attachMeters();
     void detachMeters();
     void pullAll();

@@ -1,4 +1,4 @@
-// Builds CloudSeedCore (MIT, ThirdParty/cloudseed) into 8track, for the Reverb effect.
+// Builds CloudSeedCore (MIT, ThirdParty/cloudseed) into Hachi Studio, for the Reverb effect.
 #include <juce_core/juce_core.h>
 
 JUCE_BEGIN_IGNORE_WARNINGS_GCC_LIKE("-Wshadow", "-Wshadow-field-in-constructor", "-Wsign-conversion", "-Wconversion",

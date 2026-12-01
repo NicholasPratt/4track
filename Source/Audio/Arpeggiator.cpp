@@ -12,7 +12,7 @@ namespace
     juce::String percentText(float v) { return juce::String(juce::roundToInt(v * 100.0f)) + "%"; }
 }
 
-const char* ArpeggiatorEffect::xmlTypeName = "eightTrackArpeggiator";
+const char* ArpeggiatorEffect::xmlTypeName = "hachiArpeggiator";
 
 ArpeggiatorEffect::ArpeggiatorEffect(te::PluginCreationInfo info) : EffectPlugin(info)
 {

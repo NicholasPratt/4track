@@ -1,4 +1,4 @@
-// The list of 8track's own effects and instruments. A new one is added here, once.
+// The list of Hachi Studio's own effects and instruments. A new one is added here, once.
 #include "Effects.h"
 #include "Dynamics.h"
 #include "EqDeEsser.h"

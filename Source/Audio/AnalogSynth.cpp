@@ -50,7 +50,7 @@ struct AnalogSynth::Dsp
     }
 };
 
-const char* AnalogSynth::xmlTypeName = "eightTrackAnalogSynth";
+const char* AnalogSynth::xmlTypeName = "hachiAnalogSynth";
 
 AnalogSynth::AnalogSynth(te::PluginCreationInfo info) : EffectPlugin(info)
 {
@@ -164,7 +164,7 @@ void AnalogSynth::applySettings(bool force)
     set(kBenderVcf, 0.0);
     set(kBenderLfo, 0.0);
     set(kTuning, 0.0);
-    set(kArpeggio, 0.0);           // 8track's Arpeggiator does this, in time with the song
+    set(kArpeggio, 0.0);           // Hachi Studio's Arpeggiator does this, in time with the song
     set(kHold, 0.0);
     set(kTranspose, 0.0);
 

@@ -4,7 +4,7 @@
 
 namespace Shortcuts
 {
-    enum class Context { Global, Arrangement, PianoRoll, Songwriting, Text, Mixer };
+    enum class Context { Global, Arrangement, PianoRoll, DrumEditor, Songwriting, Text, Mixer };
 
     enum Command
     {
@@ -14,7 +14,7 @@ namespace Shortcuts
         cmdZoomIn, cmdZoomOut, cmdZoomFit, cmdMixer, cmdShowShortcuts, cmdShowTuner,
         cmdPrevious, cmdNext, cmdPreviousBar, cmdNextBar,
         cmdQuantize, cmdPitchUp, cmdPitchDown, cmdOctaveUp, cmdOctaveDown, cmdCloseEditor, cmdEditSongNote,
-        cmdDrumSequencer, cmdAllNotesOff, cmdJoin, cmdBounce
+        cmdDrumSequencer, cmdAllNotesOff, cmdJoin, cmdBounce, cmdSetArtist
     };
 
     struct Binding
@@ -81,6 +81,7 @@ namespace Shortcuts
         { Context::PianoRoll, cmdOctaveUp, "Raise selected notes by one octave", juce::KeyPress::upKey, juce::ModifierKeys::shiftModifier },
         { Context::PianoRoll, cmdOctaveDown, "Lower selected notes by one octave", juce::KeyPress::downKey, juce::ModifierKeys::shiftModifier },
         { Context::PianoRoll, cmdCloseEditor, "Close piano roll", juce::KeyPress::escapeKey },
+        { Context::DrumEditor, cmdCloseEditor, "Close drum editor", juce::KeyPress::escapeKey },
         { Context::Songwriting, cmdEditSongNote, "Add or edit a chord or lyric", juce::KeyPress::returnKey },
         { Context::Songwriting, cmdCut, "Cut selected chord or lyric", 'X', juce::ModifierKeys::commandModifier },
         { Context::Songwriting, cmdCopy, "Copy selected chord or lyric", 'C', juce::ModifierKeys::commandModifier },

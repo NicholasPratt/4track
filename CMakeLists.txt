@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(8Track VERSION 0.7.0)
+project(HachiStudio VERSION 0.7.0)
 
 # Audio code needs the optimiser: a Debug build runs the DSP many times slower. Builds made
 # without saying which kind are Release; use -DCMAKE_BUILD_TYPE=Debug to debug.
@@ -26,7 +26,7 @@ find_file(LAME_LIBRARY NAMES ${CMAKE_STATIC_LIBRARY_PREFIX}mp3lame${CMAKE_STATIC
           PATHS /opt/homebrew /usr/local /usr PATH_SUFFIXES lib/${CMAKE_LIBRARY_ARCHITECTURE} lib)
 find_library(LAME_LIBRARY NAMES mp3lame HINTS /opt/homebrew/lib)
 if(LAME_INCLUDE_DIR AND LAME_LIBRARY)
-    set_source_files_properties(Source/Audio/Mp3Encoder.cpp PROPERTIES COMPILE_DEFINITIONS EIGHTTRACK_HAS_LAME=1)
+    set_source_files_properties(Source/Audio/Mp3Encoder.cpp PROPERTIES COMPILE_DEFINITIONS HACHI_HAS_LAME=1)
     # Some static builds of LAME (including Homebrew's) use mpg123 for decoding.
     if(LAME_LIBRARY MATCHES "\\${CMAKE_STATIC_LIBRARY_SUFFIX}$")
         find_file(LAME_MPG123_LIBRARY NAMES ${CMAKE_STATIC_LIBRARY_PREFIX}mpg123${CMAKE_STATIC_LIBRARY_SUFFIX}
@@ -40,20 +40,20 @@ endif()
 # ---------------------------------------------------------------------------
 # App
 # ---------------------------------------------------------------------------
-juce_add_gui_app(8Track
-    PRODUCT_NAME "8track"
-    COMPANY_NAME "8track"
-    BUNDLE_ID "com.8track.recorder"
+juce_add_gui_app(HachiStudio
+    PRODUCT_NAME "Hachi Studio"
+    COMPANY_NAME "Hachi Studio"
+    BUNDLE_ID "com.hachistudio.app"
     VERSION ${PROJECT_VERSION}
-    ICON_BIG   "${CMAKE_CURRENT_SOURCE_DIR}/Assets/8track.iconset/icon_512x512@2x.png"
-    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Assets/8track.iconset/icon_32x32.png"
+    ICON_BIG   "${CMAKE_CURRENT_SOURCE_DIR}/Assets/hachi-studio.iconset/icon_512x512@2x.png"
+    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Assets/hachi-studio.iconset/icon_32x32.png"
     MICROPHONE_PERMISSION_ENABLED TRUE
-    MICROPHONE_PERMISSION_TEXT "8track needs microphone access to record audio.")
+    MICROPHONE_PERMISSION_TEXT "Hachi Studio needs microphone access to record audio.")
 
 file(GLOB_RECURSE APP_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/*.h)
-target_sources(8Track PRIVATE ${APP_SOURCES})
+target_sources(HachiStudio PRIVATE ${APP_SOURCES})
 
 file(GLOB NAVE_CABINET_IRS CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/nave-cabinet-irs/modelled_*.wav)
@@ -70,7 +70,7 @@ juce_add_binary_data(FactoryDrumSamples
     SOURCES ${FACTORY_DRUM_SAMPLES})
 
 # Settings shared by the app and the tests (both build Tracktion Engine).
-function(configure_8track_target target)
+function(configure_hachi_target target)
     target_compile_definitions(${target} PRIVATE
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
@@ -109,31 +109,31 @@ function(configure_8track_target target)
     endif()
 endfunction()
 
-configure_8track_target(8Track)
-target_compile_definitions(8Track PRIVATE
-    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:8Track,JUCE_PRODUCT_NAME>"
-    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:8Track,JUCE_VERSION>")
-target_link_libraries(8Track PRIVATE juce::juce_recommended_lto_flags)
+configure_hachi_target(HachiStudio)
+target_compile_definitions(HachiStudio PRIVATE
+    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:HachiStudio,JUCE_PRODUCT_NAME>"
+    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:HachiStudio,JUCE_VERSION>")
+target_link_libraries(HachiStudio PRIVATE juce::juce_recommended_lto_flags)
 
 # macOS only shows the microphone prompt (and only delivers real input) to a signed app.
 # JUCE builds AppIcon.icns from the PNGs above; replace it with the hand-made .icns (every size
 # drawn properly), then sign ad hoc, since Intel toolchains don't sign automatically.
 if(APPLE)
-    add_custom_command(TARGET 8Track POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/Assets/8track.icns"
-                "$<TARGET_BUNDLE_CONTENT_DIR:8Track>/Resources/AppIcon.icns"
-        COMMAND codesign --force --deep --sign - --identifier com.8track.recorder
-                "$<TARGET_BUNDLE_DIR:8Track>"
-        COMMENT "Ad-hoc signing 8track.app")
+    add_custom_command(TARGET HachiStudio POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/Assets/hachi-studio.icns"
+                "$<TARGET_BUNDLE_CONTENT_DIR:HachiStudio>/Resources/AppIcon.icns"
+        COMMAND codesign --force --deep --sign - --identifier com.hachistudio.app
+                "$<TARGET_BUNDLE_DIR:HachiStudio>"
+        COMMENT "Ad-hoc signing Hachi Studio.app")
 endif()
 
 # ---------------------------------------------------------------------------
 # Tests: the arrangement model, and Project/AudioEngine against a real Tracktion Edit.
-#   cmake --build build --target 8TrackTests && ./build/8TrackTests_artefacts/Debug/8TrackTests
+#   cmake --build build --target HachiStudioTests && ./build/HachiStudioTests_artefacts/Debug/HachiStudioTests
 # ---------------------------------------------------------------------------
-juce_add_console_app(8TrackTests PRODUCT_NAME "8TrackTests")
+juce_add_console_app(HachiStudioTests PRODUCT_NAME "HachiStudioTests")
 
-target_sources(8TrackTests PRIVATE
+target_sources(HachiStudioTests PRIVATE
     Tests/TestMain.cpp
     Source/Model/Arrangement.cpp
     Source/Audio/AudioEngine.cpp
@@ -159,6 +159,10 @@ target_sources(8TrackTests PRIVATE
     Source/Audio/TunerCapture.cpp
     Source/Audio/Mp3Encoder.cpp
     Source/Project/Project.cpp
+    Source/Project/DrumClip.cpp
+    Source/Project/LegacyNames.cpp
+    Source/Project/SongLibrary.cpp
+    Source/UI/DrumClipEditor.cpp
     Source/UI/DrumSequencer.cpp
     Source/UI/EffectEditor.cpp
     Source/UI/AutomationMenus.cpp
@@ -167,7 +171,8 @@ target_sources(8TrackTests PRIVATE
     Source/UI/Ruler.cpp
     Source/UI/SamplerEditors.cpp
     Source/UI/ShortcutHelp.cpp
-    Source/UI/TrackLanes.cpp)
+    Source/UI/TrackLanes.cpp
+    Source/UI/ZoomScrollBar.cpp)
 
-configure_8track_target(8TrackTests)
-target_compile_definitions(8TrackTests PRIVATE JUCE_UNIT_TESTS=1)
+configure_hachi_target(HachiStudioTests)
+target_compile_definitions(HachiStudioTests PRIVATE JUCE_UNIT_TESTS=1)

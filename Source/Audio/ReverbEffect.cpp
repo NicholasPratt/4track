@@ -19,7 +19,7 @@ namespace
     juce::String hzText(float v) { return v >= 1000.0f ? juce::String(v / 1000.0f, 1) + " kHz" : juce::String(juce::roundToInt(v)) + " Hz"; }
 
     // CloudSeed's parameters are 0..1, bent onto real ranges by its "decades" and "octaves"
-    // curves; these undo the curves, so 8track's knobs can be in ms, seconds and Hz.
+    // curves; these undo the curves, so Hachi Studio's knobs can be in ms, seconds and Hz.
     double fromDecades(double y, int decades)   // inverse of (10^(n x) - 1) / (10^n - 1)
     {
         const double top = std::pow(10.0, decades) - 1.0;
@@ -93,7 +93,7 @@ struct ReverbEffect::Engine
     }
 };
 
-const char* ReverbEffect::xmlTypeName = "eightTrackReverb";
+const char* ReverbEffect::xmlTypeName = "hachiReverb";
 
 ReverbEffect::ReverbEffect(te::PluginCreationInfo info) : EffectPlugin(info)
 {

@@ -188,12 +188,12 @@ void TrackHeader::showInstrumentMenu()
                 instruments.add(type);
 
     auto* current = engine.getInstrument(index);
-    std::vector<EffectPlugin::Type> builtIn;   // 8track's own instruments
+    std::vector<EffectPlugin::Type> builtIn;   // Hachi Studio's own instruments
     for (auto& type : EffectPlugin::getTypes())
         if (type.kind == EffectPlugin::Kind::Instrument)
             builtIn.push_back(type);
     juce::PopupMenu choose;
-    choose.addSectionHeader("8track");
+    choose.addSectionHeader("Hachi Studio");
     for (size_t i = 0; i < builtIn.size(); ++i)
         choose.addItem(juce::PopupMenu::Item(builtIn[i].name)
                            .setID(kFirstBuiltIn + (int) i)

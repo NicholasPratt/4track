@@ -60,7 +60,7 @@ struct ChorusEffect::Juno
     kr106::Chorus chorus;
 };
 
-const char* ChorusEffect::xmlTypeName = "eightTrackChorus";
+const char* ChorusEffect::xmlTypeName = "hachiChorus";
 
 ChorusEffect::ChorusEffect(te::PluginCreationInfo info) : EffectPlugin(info)
 {

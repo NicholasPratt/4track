@@ -232,7 +232,7 @@ namespace
     };
 
     /** The window's content: the MIDI Learn strip above the plugin's editor. Follows the
-        editor's size, so plugins that resize themselves still fit. 8track's own editors are
+        editor's size, so plugins that resize themselves still fit. Hachi Studio's own editors are
         drawn larger or smaller to fit the window, at a size remembered for each effect. */
     class WindowContent : public juce::Component
     {
@@ -356,7 +356,7 @@ namespace
         double scale = 1.0, savedScale = 1.0;
     };
 
-    /** Keeps the shape of 8track's own editors while their window is resized. */
+    /** Keeps the shape of Hachi Studio's own editors while their window is resized. */
     struct ScaledWindowConstrainer final : juce::ComponentBoundsConstrainer
     {
         std::function<WindowContent*()> content;
@@ -399,7 +399,7 @@ namespace
             };
             constrainer.setMinimumOnscreenAmounts(80, 80, 80, 80);
             setConstrainer(&constrainer);
-            // Floats above the main window until closed: but only while 8track is the active app
+            // Floats above the main window until closed: but only while Hachi Studio is the active app
             // and no dialog is up, so it never covers other apps or an alert.
             floating.tick = [this]
             {
@@ -592,7 +592,7 @@ void showPluginManager(AudioEngine& audio)
                                                engine.getTemporaryFileManager().getTempFile("PluginScanDeadMansPedal"),
                                                std::addressof(engine.getPropertyStorage().getPropertiesFile()),
                                                true);
-    // 8track's own effects and instruments aren't scanned plugins, so the list doesn't show
+    // Hachi Studio's own effects and instruments aren't scanned plugins, so the list doesn't show
     // them: say what they are and where to find them, above it.
     struct WithBuiltIns : juce::Component
     {
@@ -601,7 +601,7 @@ void showPluginManager(AudioEngine& audio)
             juce::StringArray effects, instruments, midi;
             for (auto& t : EffectPlugin::getTypes())
                 (t.kind == EffectPlugin::Kind::Instrument ? instruments : t.kind == EffectPlugin::Kind::MidiEffect ? midi : effects).add(t.name);
-            note.setText("8track's own (always available, no scan needed)\n"
+            note.setText("Hachi Studio's own (always available, no scan needed)\n"
                          "Effects, in the + menu of any insert slot: " + effects.joinIntoString(", ") + "\n"
                          "Instruments, in a MIDI track's instrument menu: " + instruments.joinIntoString(", ") + "\n"
                          "MIDI effects, in the + menu of a MIDI track: " + midi.joinIntoString(", "),
@@ -656,7 +656,7 @@ void PluginWindowBehaviour::runTaskWithProgressBar(te::ThreadPoolJobWithProgress
 void PluginWindowBehaviour::setEngine(AudioEngine* e, Project* project)
 {
     midiEngine = e;
-    EffectEditor::install(e, project);   // 8track's own effects open in the same windows
+    EffectEditor::install(e, project);   // Hachi Studio's own effects open in the same windows
 }
 
 void PluginWindowBehaviour::showDrumPatterns(DrumSampler& sampler)

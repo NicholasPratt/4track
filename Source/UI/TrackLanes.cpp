@@ -1,6 +1,7 @@
 #include "TrackLanes.h"
 #include "AutomationMenus.h"
 #include "DrumSequencer.h"
+#include "../Audio/DrumSampler.h"
 #include "Ruler.h"
 
 TrackLanes::TrackLanes(AudioEngine& e, Project& p, TimelineView& v) : engine(e), project(p), view(v)
@@ -521,7 +522,7 @@ void TrackLanes::mouseDown(const juce::MouseEvent& e)
         repaint();
         if (onViewChanged) onViewChanged();
         if (e.mods.isPopupMenu())
-            showEmptyMenu(dragDownTrack, juce::jmax<juce::int64>(0, snapped(dragDownSample, e.mods)));
+            showEmptyMenu(dragDownTrack, juce::jmax<juce::int64>(0, snapped(dragDownSample, e.mods)), dragDownSample);
         return;
     }
 
@@ -806,14 +807,23 @@ bool TrackLanes::performSelectionAction(int result)
     return true;
 }
 
-void TrackLanes::showEmptyMenu(int track, juce::int64 position)
+void TrackLanes::showEmptyMenu(int track, juce::int64 position, juce::int64 clicked)
 {
     juce::PopupMenu menu;
-    menu.addItem(1, "Paste Here", canPaste != nullptr && canPaste());
-    menu.showMenuAsync(juce::PopupMenu::Options(), [safe = juce::Component::SafePointer<TrackLanes>(this), track, position](int result)
+    if (engine.isTrackMidi(track))
     {
-        if (safe != nullptr && result == 1 && safe->onPaste)
+        menu.addItem(2, "Add MIDI Clip", engine.getState() != AudioEngine::State::Recording);
+        menu.addSeparator();
+    }
+    menu.addItem(1, "Paste Here", canPaste != nullptr && canPaste());
+    menu.showMenuAsync(juce::PopupMenu::Options(), [safe = juce::Component::SafePointer<TrackLanes>(this), track, position, clicked](int result)
+    {
+        if (safe == nullptr)
+            return;
+        if (result == 1 && safe->onPaste)
             safe->onPaste(track, position);
+        else if (result == 2)
+            safe->selectDroppedClip(safe->project.addMidiBar(track, clicked), track);
     });
 }
 
@@ -837,7 +847,7 @@ void TrackLanes::showClipMenu(juce::int64 clipId, int track, juce::int64 positio
     }
     if (c->midi && !several)
     {
-        menu.addItem(7, "Edit Notes...");
+        menu.addItem(7, dynamic_cast<DrumSampler*>(engine.getInstrument(track)) != nullptr ? "Edit Drums..." : "Edit Notes...");
         menu.addSeparator();
     }
     menu.addItem(10, several ? "Cut Clips" : "Cut");
@@ -989,16 +999,11 @@ void TrackLanes::mouseDoubleClick(const juce::MouseEvent& e)
     }
 
     // A one-bar clip at the bar that was clicked.
-    const auto bar = engine.getSamplesPerBar();
-    const auto start = (juce::jmax<juce::int64>(0, view.sampleAt(e.position.x)) / bar) * bar;
-    if (auto* clip = project.createMidiClip(track, start, bar))
+    if (auto* clip = project.addMidiBar(track, view.sampleAt(e.position.x)))
     {
-        for (auto& c : project.getArrangement().tracks[(size_t) track])
-            if (project.getMidiClip(c.id) == clip)
-            {
-                selection = { c.id };
-                onEditMidiClip(c.id);
-            }
+        const auto id = (juce::int64) clip->itemID.getRawID();
+        selection = { id };
+        onEditMidiClip(id);
     }
     repaint();
 }

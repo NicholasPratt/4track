@@ -4,7 +4,7 @@
 #include <functional>
 
 /**
-    Shows that 8track is busy (writing or reading files, rendering, loading) with an
+    Shows that Hachi Studio is busy (writing or reading files, rendering, loading) with an
     animated panel over the window, and blocks the mouse and keyboard until it's done.
 
     run() does the work on a background thread while the window keeps painting, so the

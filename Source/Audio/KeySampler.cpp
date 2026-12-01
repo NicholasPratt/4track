@@ -7,7 +7,7 @@ namespace
     juce::String secondsText(float v) { return v < 1.0f ? juce::String(juce::roundToInt(v * 1000.0f)) + " ms" : juce::String(v, 2) + " s"; }
 }
 
-const char* KeySampler::xmlTypeName = "eightTrackSampler";
+const char* KeySampler::xmlTypeName = "hachiSampler";
 
 KeySampler::KeySampler(te::PluginCreationInfo info) : EffectPlugin(info)
 {

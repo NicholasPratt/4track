@@ -75,7 +75,7 @@ EffectPlugin::~EffectPlugin()
 void EffectPlugin::selectableAboutToBeDeleted()
 {
     // The parameters are deleted below: touching them after that (as ~EffectPlugin used to)
-    // read freed memory, and now and then crashed 8track while closing a song.
+    // read freed memory, and now and then crashed Hachi Studio while closing a song.
     if (!controlsDetached)
         for (auto& c : controls)
             c.param->detachFromCurrentValue();
@@ -274,7 +274,7 @@ float EffectSvf::process(float x, Mode mode)
 
 //==============================================================================
 // Noise Gate
-const char* GateEffect::xmlTypeName = "eightTrackGate";
+const char* GateEffect::xmlTypeName = "hachiGate";
 
 GateEffect::GateEffect(te::PluginCreationInfo info) : KeyedEffect(info)
 {
@@ -363,7 +363,7 @@ void GateEffect::applyToBuffer(const te::PluginRenderContext& fc)
 
 //==============================================================================
 // Delay
-const char* DelayEffect::xmlTypeName = "eightTrackDelay";
+const char* DelayEffect::xmlTypeName = "hachiDelay";
 
 DelayEffect::DelayEffect(te::PluginCreationInfo info) : EffectPlugin(info)
 {
@@ -497,7 +497,7 @@ void DelayEffect::applyToBuffer(const te::PluginRenderContext& fc)
 
 //==============================================================================
 // Auto Pan
-const char* AutoPanEffect::xmlTypeName = "eightTrackAutoPan";
+const char* AutoPanEffect::xmlTypeName = "hachiAutoPan";
 
 AutoPanEffect::AutoPanEffect(te::PluginCreationInfo info) : EffectPlugin(info)
 {
@@ -557,7 +557,7 @@ void AutoPanEffect::applyToBuffer(const te::PluginRenderContext& fc)
 
 //==============================================================================
 // Filter
-const char* FilterEffect::xmlTypeName = "eightTrackFilter";
+const char* FilterEffect::xmlTypeName = "hachiFilter";
 
 FilterEffect::FilterEffect(te::PluginCreationInfo info) : EffectPlugin(info)
 {
@@ -680,7 +680,7 @@ struct PitchEffect::Stretcher
     int dryPos = 0;
 };
 
-const char* PitchEffect::xmlTypeName = "eightTrackPitch";
+const char* PitchEffect::xmlTypeName = "hachiPitch";
 
 PitchEffect::PitchEffect(te::PluginCreationInfo info) : EffectPlugin(info)
 {

@@ -1,13 +1,13 @@
 #include "Mp3Encoder.h"
 
-#if defined(EIGHTTRACK_HAS_LAME)
+#if defined(HACHI_HAS_LAME)
  #include <lame/lame.h>
  #include <array>
 #endif
 
 bool Mp3Encoder::isAvailable()
 {
-   #if defined(EIGHTTRACK_HAS_LAME)
+   #if defined(HACHI_HAS_LAME)
     return true;
    #else
     return false;
@@ -17,7 +17,7 @@ bool Mp3Encoder::isAvailable()
 bool Mp3Encoder::encode([[maybe_unused]] const juce::File& wav, [[maybe_unused]] const juce::File& output,
                         [[maybe_unused]] int bitrateKbps)
 {
-   #if defined(EIGHTTRACK_HAS_LAME)
+   #if defined(HACHI_HAS_LAME)
     auto reader = std::unique_ptr<juce::AudioFormatReader>(
         juce::WavAudioFormat().createReaderFor(wav.createInputStream().release(), true));
     if (reader == nullptr || reader->lengthInSamples <= 0 || reader->numChannels != 2)

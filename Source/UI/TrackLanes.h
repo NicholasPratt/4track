@@ -20,7 +20,7 @@
                               selection), then offers join / normalise / transpose and more
       right-click a clip      cut / copy / paste / duplicate / split / delete / fades / gain /
                               join / normalise / transpose
-      right-click empty space paste the copied clips there
+      right-click empty space paste the copied clips there; on a MIDI track, add a one-bar clip
       wheel / trackpad        scroll;  cmd + wheel or pinch to zoom
       hold cmd while dragging to turn snapping off for that drag
       drop audio files        import them at the drop point
@@ -104,7 +104,8 @@ private:
     std::function<bool(Arrangement&)> editForDrag(const juce::MouseEvent& e) const;
     juce::Rectangle<float> takeControl(const Clip&, int track) const;
     void showClipMenu(juce::int64 clipId, int track, juce::int64 position);
-    void showEmptyMenu(int track, juce::int64 position);
+    /** position is snapped, for pasting; clicked is exactly where the mouse was. */
+    void showEmptyMenu(int track, juce::int64 position, juce::int64 clicked);
     /** Join, normalise and transpose, for the selection. */
     void addSelectionActions(juce::PopupMenu&) const;
     /** Runs a menu result from addSelectionActions; false if it wasn't one of those. */

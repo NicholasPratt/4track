@@ -1,4 +1,4 @@
-// 8track's way in to CloudSeedCore. Its build settings come from the compiler's command line
+// Hachi Studio's way in to CloudSeedCore. Its build settings come from the compiler's command line
 // in the original project; they're set here instead, along with a stand-in for strcpy_s,
 // which only Windows has.
 #pragma once

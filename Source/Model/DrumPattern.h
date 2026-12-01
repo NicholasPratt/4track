@@ -12,7 +12,7 @@
 
     `rows` says which steps have a hit; `detail` the hit's type and roll, and is zero (a
     plain hit, no roll) for steps without one, so patterns compare equal when they play the
-    same. forEachNote() turns a step into the notes it plays: placing the pattern on a track
+    same. Swing makes every second step late, and the step before it that much longer. forEachNote() turns a step into the notes it plays: placing the pattern on a track
     and previewing it both use it.
 */
 struct DrumPattern
@@ -23,6 +23,7 @@ struct DrumPattern
     static constexpr int kVelocity = 100, kAccentVelocity = 127, kGhostVelocity = 48;
     static constexpr double kFlamBeats = 0.03;          // the grace note comes this far ahead of the hit (15 ms at 120 BPM)
     static constexpr float kFlamGrace = 0.6f;           // and this loud, relative to it
+    static constexpr int kMaxSwing = 75;                // percent; 100 would be half a step late (the Arpeggiator's scale)
     static constexpr float kRampFloor = 0.3f;           // a fade ends, and a swell starts, at this much of the hit
 
     enum class Hit : std::uint8_t { Hit, Accent, Flam, Ghost };
@@ -42,6 +43,12 @@ struct DrumPattern
 
     int steps = kMinSteps;
     int stepsPerBar = kDefaultStepsPerBar;   // a bar is 4 beats
+
+    int swing = 0;                           // 0 to kMaxSwing
+
+    /** How late a step is, and how long it lasts, in steps. */
+    static double swingDelay(int step, int swing) { return (step & 1) != 0 ? swing / 200.0 : 0.0; }
+    static double swingSpan(int step, int swing) { return 1.0 + swingDelay(step + 1, swing) - swingDelay(step, swing); }
 
     double stepBeats() const { return 4.0 / stepsPerBar; }
     double lengthBeats() const { return steps * stepBeats(); }
@@ -109,19 +116,30 @@ struct DrumPattern
     }
 
     /** Calls f(offsetSteps, lengthSteps, velocity) for each note one pad's step plays, in
-        order. Offsets are from the step's start, 0 up to (not including) 1. No allocation:
-        the audio thread calls it. */
+        order. Offsets are from where the step would start without swing. No allocation: the
+        audio thread calls it. */
     template <typename F>
     void forEachNote(int pad, int step, F&& f) const
     {
-        const auto s = getStep(pad, step);
+        const double delay = swingDelay(step, swing);
+        const double span = std::min(swingSpan(step, swing), steps - step - delay);   // not past the pattern's end
+        forEachNote(getStep(pad, step), stepBeats() * span, [&f, delay, span](double offset, double length, int velocity)
+        {
+            f(delay + offset * span, length * span, velocity);
+        });
+    }
+
+    /** The same, for any step that lasts this many beats: offsets and lengths are 0 to 1, as shares of it. */
+    template <typename F>
+    static void forEachNote(const Step& s, double stepBeats, F&& f)
+    {
         if (!s.on)
             return;
         const int base = velocityOf(s.hit);
         double from = 0.0;
         if (s.hit == Hit::Flam)   // the same gap in time, whatever the step size
         {
-            const double grace = kFlamBeats / stepBeats();
+            const double grace = kFlamBeats / stepBeats;
             f(0.0, grace, std::max(1, static_cast<int>(static_cast<float>(base) * kFlamGrace + 0.5f)));
             from = grace;
         }

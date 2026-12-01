@@ -3,11 +3,31 @@
 #include "TempoPopup.h"
 #include "TunerWindow.h"
 
+void SongTitle::setText(const juce::String& newText)
+{
+    if (text == newText)
+        return;
+    text = newText;
+    setTitle(text);
+    repaint();
+}
+
+void SongTitle::paintButton(juce::Graphics& g, bool highlighted, bool down)
+{
+    if (highlighted || down)
+    {
+        g.setColour(Theme::control.brighter(down ? 0.15f : 0.0f));
+        g.fillRoundedRectangle(getLocalBounds().toFloat(), 4.0f);
+    }
+    g.setColour(Theme::text);
+    g.setFont(Theme::font(14.0f, true));
+    g.drawFittedText(text, getLocalBounds().reduced(5, 1), juce::Justification::centredLeft, 1, 0.7f);
+}
+
 TransportBar::TransportBar(AudioEngine& e, Project& p, TimelineView& v) : engine(e), project(p), view(v)
 {
-    projectName.setFont(Theme::font(14.0f, true));
-    projectName.setColour(juce::Label::textColourId, Theme::text);
-    addAndMakeVisible(projectName);
+    songTitle.onClick = [this] { if (onSongDetails) onSongDetails(); };
+    addAndMakeVisible(songTitle);
     addChildComponent(recall);
     recall.onClick = [this] { if (onRecall) onRecall(); };
 
@@ -149,8 +169,10 @@ void TransportBar::tick(bool canRecall)
     }
 
     const auto name = project.getName() + (project.isDirty() ? "  \xe2\x80\xa2" : "");
-    if (projectName.getText() != name)
-        projectName.setText(name, juce::dontSendNotification);
+    songTitle.setText(name);
+    const bool stopped = state == AudioEngine::State::Stopped;   // a song can't be saved or renamed while it's running
+    songTitle.setEnabled(stopped);
+    songTitle.setTooltip(stopped ? "Song name and artist" : "Stop to change the song name and artist");
 }
 
 void TransportBar::showTuner()
@@ -193,7 +215,7 @@ void TransportBar::resized()
     auto title = r.removeFromLeft(170);
     if (recall.isVisible())
         recall.setBounds(title.removeFromBottom(19));
-    projectName.setBounds(title);
+    songTitle.setBounds(title);
     r.removeFromLeft(6);
 
     for (auto* b : { &toStart, &play, &stop, &record })

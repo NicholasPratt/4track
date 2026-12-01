@@ -4,6 +4,19 @@
 #include "TimelineView.h"
 #include "../Project/Project.h"
 
+/** The song's name. Click it to change the name and the artist. */
+class SongTitle : public juce::Button
+{
+public:
+    SongTitle() : juce::Button("Song") { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
+
+    void setText(const juce::String&);
+    void paintButton(juce::Graphics&, bool highlighted, bool down) override;
+
+private:
+    juce::String text;
+};
+
 /** Top toolbar: transport, position display, tempo, recording options, view controls. */
 class TransportBar : public juce::Component
 {
@@ -23,6 +36,7 @@ public:
     std::function<void()> onRecall, onPlay, onStop, onRecord, onToStart, onRangeMode;
     std::function<void()> onZoomIn, onZoomOut, onToggleMixer, onGridChanged;
     std::function<void()> onOpenDrumPatterns;
+    std::function<void()> onSongDetails;
 
     void setMasterPeaks(float l, float r) { masterMeter.setPeaks(l, r); }
     void setMixerVisible(bool visible) { mixer.setToggleState(visible, juce::dontSendNotification); }
@@ -33,7 +47,7 @@ private:
     Project& project;
     TimelineView& view;
 
-    juce::Label projectName;
+    SongTitle songTitle;
     juce::TextButton recall { "Keep what I just played" };
     IconButton toStart { "Go to start", IconButton::Icon::ToStart },
                play    { "Play", IconButton::Icon::Play, Theme::monitor },

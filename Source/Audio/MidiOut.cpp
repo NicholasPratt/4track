@@ -111,7 +111,7 @@ void MidiOutSender::hiResTimerCallback()
 }
 
 //==============================================================================
-const char* MidiOutPlugin::xmlTypeName = "eightTrackMidiOut";
+const char* MidiOutPlugin::xmlTypeName = "hachiMidiOut";
 
 MidiOutPlugin::MidiOutPlugin(te::PluginCreationInfo info) : te::Plugin(info)
 {

@@ -47,7 +47,7 @@ private:
 };
 
 /**
-    The window for one of 8track's own effects: a live reading (the gate opening, the pan
+    The window for one of Hachi Studio's own effects: a live reading (the gate opening, the pan
     moving, the cutoff sweeping) when the effect has one, above all its controls.
 */
 class EffectEditor : public te::Plugin::EditorComponent, private juce::Timer

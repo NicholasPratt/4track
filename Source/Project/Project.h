@@ -13,11 +13,12 @@
 
     On disk a project is a folder:
         MySong/
-          project.8track   (a Tracktion Edit file: clips, mixer, tempo, punch range)
+          project.hachi   (a Tracktion Edit file: clips, mixer, tempo, punch range)
           Audio/           (one file per recorded take or imported file)
 
-    Older project.8track / project.4track files (8track's own XML format, from before
-    Tracktion) are imported when opened and saved in the new format.
+    Songs from before the app was called Hachi Studio (project.8track, project.4track) are
+    converted when opened: project.hachi is written beside the old file, which is kept. The
+    oldest, in the app's own XML format from before Tracktion, are imported.
 
     The UI sees the clips as an Arrangement (samples, one lane per track). Edits are
     made on a copy of that Arrangement with its tested operations (move, trim, split,
@@ -52,6 +53,10 @@ public:
 
     /** Adds an empty MIDI clip to a MIDI track, as one undo step. Returns its Tracktion clip, or nullptr. */
     te::MidiClip* createMidiClip(int track, juce::int64 start, juce::int64 length);
+
+    /** Adds an empty clip filling the bar at this position on a MIDI track, or as much of it as
+        is free around the position: it never covers another clip. Returns nullptr if it can't. */
+    te::MidiClip* addMidiBar(int track, juce::int64 position);
 
     /** The Tracktion MIDI clip for an Arrangement clip id, for editing its notes. */
     te::MidiClip* getMidiClip(juce::int64 clipId) const;
@@ -108,11 +113,16 @@ public:
     bool isDirty() const { return dirty; }
     juce::File getFolder() const { return folder; }
     juce::String getName() const { return untitled ? juce::String("Untitled") : folder.getFileName(); }
+    /** Who the song is by, saved with it. Like the lyric draft, changing it isn't an undo step. */
+    juce::String getArtist() const { return edit->state[artistID].toString(); }
+    void setArtist(const juce::String&);
     juce::File getAudioFolder() const { return folder.getChildFile("Audio"); }
 
     void newProject();
     bool save(juce::String& error);                    // to the current folder (must not be untitled)
     bool saveAs(const juce::File& newFolder, juce::String& error);
+    /** Renames a saved song: its folder, where it is. Unsaved changes stay unsaved, and undo still works. */
+    bool rename(const juce::String& newName, juce::String& error);
     bool load(const juce::File& folderOrFile, juce::String& error);
 
     struct ExportSettings
@@ -161,8 +171,8 @@ public:
     /** Marks the project as changed. */
     void markDirty();
 
-    static constexpr const char* kProjectFileName = "project.8track";
-    static constexpr const char* kLegacyProjectFileName = "project.4track";
+    static constexpr const char* kProjectFileName = "project.hachi";
+    static inline const juce::Identifier artistID { "hachiArtist" };   // on the Edit itself
 
 private:
     bool canPlaceMidiRegion(int track, te::TimeRange, bool allowEmptyAudioTrack) const;

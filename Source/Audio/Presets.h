@@ -3,17 +3,17 @@
 #include "Effects.h"
 
 /**
-    Presets for 8track's own effects and instruments.
+    Presets for Hachi Studio's own effects and instruments.
 
     Factory presets are built in. Your presets are saved on this Mac, so every song sees
-    them: one file each, in ~/Music/8track/Presets/<effect name>/<preset name>.8trackpreset.
+    them: one file each, in ~/Music/Hachi Studio/Presets/<effect name>/<preset name>.hachipreset.
     A preset that uses sounds (a sampler's samples, Drive's impulse response) keeps copies
     of them beside it, in a "<preset name> Sounds" folder, so it works in any song and
     survives the original files moving.
 */
 namespace Presets
 {
-    inline constexpr const char* fileExtension = ".8trackpreset";
+    inline constexpr const char* fileExtension = ".hachipreset";
 
     struct Info
     {

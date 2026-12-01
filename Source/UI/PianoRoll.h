@@ -14,14 +14,17 @@
       double-click a note      delete it (or select it and press Delete)
       right-click a note       select it and open its edit menu
       right-drag               select notes in a rectangle (Shift adds to the selection)
+      click a key              play that note on the track (drag to play others)
       wheel                    scroll the keyboard; hold Cmd while dragging for free placement
 
     The grid selector controls snapping and quantize. Each gesture is one undo step in the Edit's undo history.
 */
-class PianoRoll : public juce::Component
+class PianoRoll : public juce::Component,
+                  private juce::Timer
 {
 public:
     PianoRoll(AudioEngine&, Project&);
+    ~PianoRoll() override;
 
     /** Shows this clip (an Arrangement clip id). */
     void setClip(juce::int64 clipId);
@@ -31,6 +34,9 @@ public:
     void refresh();
 
     std::function<void()> onClose;
+    /** Opens the drum editor instead. The button for it shows while canShowDrums says so. */
+    std::function<void(juce::int64)> onShowDrums;
+    std::function<bool(juce::int64)> canShowDrums;
 
     bool hasSelectedNotes() const { return !selected.empty(); }
     bool canPasteNotesAtCursor() const { return canPasteAt(pasteBeat()); }
@@ -44,6 +50,7 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    void visibilityChanged() override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
@@ -61,6 +68,9 @@ private:
 
     juce::Rectangle<int> gridArea() const;
     juce::Rectangle<int> expressionArea() const;
+    juce::Rectangle<int> keyboardArea() const;
+    void pressKey(float y);   // plays the key at this height, releasing any other
+    void releaseKey();
     int controllerNumber() const { return expression.getSelectedId() - 2; }
     float yForValue(int value) const;
     int valueAtY(float y) const;
@@ -98,7 +108,8 @@ private:
     juce::int64 clipId = 0;
     int topNote = 84;   // highest visible note
 
-    juce::TextButton closeButton { "Close" }, quantize { "Quantize" };
+    void updateDrumsButton();
+    juce::TextButton closeButton { "Close" }, drums { "Drum Editor" }, quantize { "Quantize" };
     juce::ComboBox subdivision, expression;
 
     // Drag state
@@ -116,4 +127,15 @@ private:
     float velocityDragStartY = 0;
     std::vector<std::pair<juce::ValueTree, int>> velocityBeforeDrag;
     double lastLength = 1.0;
+
+    // Keys played on the keyboard. A key sounds for at least kMinKeyMs: live notes are all
+    // stamped at the start of an audio block, where note-offs are sorted before note-ons, so
+    // a key pressed and released within one block would never stop.
+    struct Key { int note, track, channel; juce::uint32 pressedAt; bool held; };
+    std::vector<Key> keys;
+    static constexpr juce::uint32 kMinKeyMs = 100;
+    int heldKey = -1;   // the one under the mouse, or -1
+    void timerCallback() override { releaseKeys(false); }
+    void releaseKeys(bool now);   // sends the note-offs that are due, or all of them
+    void sendKey(const Key&, bool on);
 };

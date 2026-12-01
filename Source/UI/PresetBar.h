@@ -4,7 +4,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 /**
-    The preset strip at the top of 8track's own effect and instrument windows:
+    The preset strip at the top of Hachi Studio's own effect and instrument windows:
 
         [<] [>]  [ Vocal Plate *          v ]  [Save]
 

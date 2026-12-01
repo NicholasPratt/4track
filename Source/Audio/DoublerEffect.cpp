@@ -22,7 +22,7 @@ namespace
     constexpr double kMaxDriftMs = 2.5;     // how far a voice wanders at 100% Variation
 }
 
-const char* DoublerEffect::xmlTypeName = "eightTrackDoubler";
+const char* DoublerEffect::xmlTypeName = "hachiDoubler";
 
 DoublerEffect::DoublerEffect(te::PluginCreationInfo info) : EffectPlugin(info)
 {

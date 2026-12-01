@@ -572,7 +572,7 @@ public:
     for (int vi = 0; vi < mActiveVoices; vi++)
     {
       auto& v = *mVoices[vi];
-      // 8track: silent voices are paused rather than run (see Voice::IsSilent). Running
+      // Hachi Studio: silent voices are paused rather than run (see Voice::IsSilent). Running
       // every voice at 4x all the time cost about half a core even with no notes playing.
       if (v.IsSilent())
         continue;

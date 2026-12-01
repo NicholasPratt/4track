@@ -1,4 +1,6 @@
 #include "Project.h"
+#include "DrumClip.h"
+#include "LegacyNames.h"
 #include "../Audio/DrumSampler.h"
 #include "../Audio/Effects.h"
 #include "../Audio/Mp3Encoder.h"
@@ -13,22 +15,23 @@ namespace
     juce::File projectsRoot()
     {
        #if JUCE_UNIT_TESTS
-        static const auto root = juce::File::createTempFile("8track-test-projects");
+        static const auto root = juce::File::createTempFile("hachi-test-projects");
         return root;
        #else
-        return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("8track-projects");
+        return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Hachi Studio Projects");
        #endif
     }
 
-    const juce::Identifier songwritingID { "eightTrackSongwriting" };
+    const juce::Identifier songwritingID { "hachiSongwriting" };
     const juce::Identifier songBeatID { "songBeat" };
     const juce::Identifier songTextID { "songText" };
     const juce::Identifier lyricDraftID { "lyricDraft" };
-    const juce::Identifier drumPatternsID { "eightTrackDrumPatterns" };
+    const juce::Identifier drumPatternsID { "hachiDrumPatterns" };
     const juce::Identifier drumPatternID { "drumPattern" };
     const juce::Identifier drumSlotID { "slot" };
     const juce::Identifier drumStepsID { "steps" };
     const juce::Identifier drumStepsPerBarID { "stepsPerBar" };   // missing: 16, as before there was a choice
+    const juce::Identifier drumSwingID { "swing" };               // missing: none
 
     juce::Identifier drumRowID(int pad) { return "pad" + juce::String(pad + 1); }
     juce::Identifier drumDetailID(int pad) { return "pad" + juce::String(pad + 1) + "Hits"; }
@@ -386,6 +389,31 @@ te::MidiClip* Project::createMidiClip(int track, juce::int64 start, juce::int64 
     return nullptr;
 }
 
+te::MidiClip* Project::addMidiBar(int track, juce::int64 position)
+{
+    if (!engine.isTrackMidi(track) || engine.getState() == AudioEngine::State::Recording)
+        return nullptr;
+
+    position = juce::jmax<juce::int64>(0, position);
+    const double bar = engine.getSamplesPerBeat() * juce::jmax(1, engine.beatsPerBar.load());
+    const double index = std::floor((double) position / bar);
+    auto start = (juce::int64) std::llround(index * bar);
+    auto end = (juce::int64) std::llround((index + 1.0) * bar);
+
+    for (auto& c : arrangement.tracks[(size_t) track])
+    {
+        if (c.end() <= position)
+            start = juce::jmax(start, c.end());
+        else if (c.start > position)
+            end = juce::jmin(end, c.start);
+        else
+            return nullptr;
+    }
+    if (end - start < Arrangement::kMinClipLength)
+        return nullptr;
+    return createMidiClip(track, start, end - start);
+}
+
 DrumPattern Project::getDrumPattern(int slot) const
 {
     DrumPattern pattern;
@@ -399,6 +427,7 @@ DrumPattern Project::getDrumPattern(int slot) const
                                     static_cast<int>(entry.getProperty(drumStepsID, DrumPattern::kMinSteps)));
         if (const int perBar = entry.getProperty(drumStepsPerBarID, DrumPattern::kDefaultStepsPerBar); DrumPattern::isStepsPerBar(perBar))
             pattern.stepsPerBar = perBar;
+        pattern.swing = juce::jlimit(0, DrumPattern::kMaxSwing, static_cast<int>(entry.getProperty(drumSwingID, 0)));
         for (int pad = 0; pad < DrumPattern::kPads; ++pad)
         {
             const auto row = static_cast<size_t>(pad);
@@ -417,6 +446,7 @@ void Project::setDrumPattern(int slot, DrumPattern pattern)
     pattern.steps = juce::jlimit(DrumPattern::kMinSteps, DrumPattern::kMaxSteps, pattern.steps);
     if (!DrumPattern::isStepsPerBar(pattern.stepsPerBar))
         pattern.stepsPerBar = DrumPattern::kDefaultStepsPerBar;
+    pattern.swing = juce::jlimit(0, DrumPattern::kMaxSwing, pattern.swing);
     const auto previous = getDrumPattern(slot);
     if (pattern == previous)
         return;
@@ -435,6 +465,8 @@ void Project::setDrumPattern(int slot, DrumPattern pattern)
         entry.setProperty(drumStepsID, pattern.steps, &undo);
     if (pattern.stepsPerBar != previous.stepsPerBar)
         entry.setProperty(drumStepsPerBarID, pattern.stepsPerBar, &undo);
+    if (pattern.swing != previous.swing)
+        entry.setProperty(drumSwingID, pattern.swing, &undo);
     for (int pad = 0; pad < DrumPattern::kPads; ++pad)
     {
         const auto row = static_cast<size_t>(pad);
@@ -487,6 +519,8 @@ te::MidiClip* Project::placeDrumPattern(int track, int slot, te::BeatPosition st
     auto clip = engine.getAudioTrack(track)->insertMIDIClip(name, *range, nullptr);
     if (clip != nullptr)
     {
+        DrumClip::setStepsPerBar(*clip, pattern.stepsPerBar, &undo);   // the grid it opens on
+        DrumClip::storeSwing(*clip, pattern.swing, &undo);
         for (int step = 0; step < pattern.steps; ++step)
             for (int pad = 0; pad < DrumPattern::kPads; ++pad)
                 pattern.forEachNote(pad, step, [&](double offset, double length, int velocity)
@@ -998,6 +1032,17 @@ void Project::setLyricDraft(const juce::String& draft)
         edit->state.getOrCreateChildWithName(songwritingID, nullptr).setProperty(lyricDraftID, text, nullptr);
 }
 
+void Project::setArtist(const juce::String& name)
+{
+    const auto text = name.replaceCharacters("\r\n", "  ").trim();
+    if (text == getArtist())
+        return;
+    if (text.isEmpty())
+        edit->state.removeProperty(artistID, nullptr);
+    else
+        edit->state.setProperty(artistID, text, nullptr);
+}
+
 juce::String Project::timelineLyricText() const
 {
     juce::StringArray lines;
@@ -1340,12 +1385,72 @@ bool Project::saveAs(const juce::File& newFolder, juce::String& error)
     return false;
 }
 
+bool Project::rename(const juce::String& newName, juce::String& error)
+{
+    jassert(!untitled);
+    const auto oldFolder = folder, newFolder = folder.getSiblingFile(newName.trim());
+    if (newFolder.getFullPathName() == oldFolder.getFullPathName())
+        return true;
+    if (newName.trim().isEmpty() || newFolder.getParentDirectory() != oldFolder.getParentDirectory())
+    {
+        error = "A song can't be called \"" + newName + "\".";
+        return false;
+    }
+    // Where the file system ignores case, a change of case finds the song's own folder.
+    if (newFolder != oldFolder && newFolder.exists())
+    {
+        error = "There's already a song or folder called " + newFolder.getFileName() + " there.";
+        return false;
+    }
+
+    engine.stop();
+    // Files are kept relative to the song's folder, except any stored with a full path.
+    struct FullPath { juce::ValueTree state; juce::Identifier property; juce::String relative; };
+    std::vector<FullPath> fullPaths;
+    const auto collect = [&](juce::ValueTree state, const juce::Identifier& property)
+    {
+        const auto path = state[property].toString();
+        if (juce::File::isAbsolutePath(path) && juce::File(path).isAChildOf(oldFolder))
+            fullPaths.push_back({ state, property, juce::File(path).getRelativePathFrom(oldFolder) });
+    };
+    for (int t = 0; t < kNumTracks; ++t)
+        for (auto* clip : engine.getAudioTrack(t)->getClips())
+            if (auto* wave = dynamic_cast<te::WaveAudioClip*>(clip))
+            {
+                collect(wave->state, te::IDs::source);
+                for (auto take : wave->state.getChildWithName(AudioEngine::takeListID))
+                    collect(take, AudioEngine::takePathID);
+            }
+    for (auto& ref : EffectPlugin::findFileReferences(*edit))
+        collect(ref.state, ref.property);
+
+    // Not File::moveFileTo, which deletes what's in the way.
+    std::error_code failure;
+    std::filesystem::rename(oldFolder.getFullPathName().toStdString(), newFolder.getFullPathName().toStdString(), failure);
+    if (failure)
+    {
+        error = "Couldn't rename " + oldFolder.getFullPathName() + ": " + juce::String::fromUTF8(failure.message().c_str());
+        return false;
+    }
+
+    folder = newFolder;
+    edit->editFileRetriever = [file = editFile()] { return file; };
+    for (auto& path : fullPaths)
+        path.state.setProperty(path.property, path.relative, nullptr);
+    edit->sendSourceFileUpdate();   // the clips remember where their files were
+    rebuild();
+    if (onChanged)
+        onChanged();
+    return true;
+}
+
 bool Project::load(const juce::File& folderOrFile, juce::String& error)
 {
     auto projectFolder = folderOrFile.isDirectory() ? folderOrFile : folderOrFile.getParentDirectory();
     auto file = projectFolder.getChildFile(kProjectFileName);
-    if (!file.existsAsFile())
-        file = projectFolder.getChildFile(kLegacyProjectFileName);   // saved before the rename
+    const bool fromOldName = !file.existsAsFile();
+    if (fromOldName)
+        file = LegacyNames::songFileIn(projectFolder);
 
     auto xml = juce::XmlDocument::parse(file);
     if (xml != nullptr && (xml->hasTagName("EIGHTTRACK") || xml->hasTagName("FOURTRACK")))
@@ -1353,8 +1458,21 @@ bool Project::load(const juce::File& folderOrFile, juce::String& error)
 
     if (xml == nullptr || !xml->hasTagName(te::IDs::EDIT.toString()))
     {
-        error = "No 8track project found in " + projectFolder.getFullPathName();
+        error = "No Hachi Studio project found in " + projectFolder.getFullPathName();
         return false;
+    }
+
+    if (fromOldName)
+    {
+        // Converted beside the old file, which stays as it was.
+        LegacyNames::upgrade(*xml);
+        const auto converted = projectFolder.getChildFile(kProjectFileName);
+        if (!xml->writeTo(converted))
+        {
+            error = "This song needs converting, but " + converted.getFullPathName() + " couldn't be written.";
+            return false;
+        }
+        file = converted;
     }
 
     auto loaded = te::loadEditFromFile(engine.getTracktion(), file);

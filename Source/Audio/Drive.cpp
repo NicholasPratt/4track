@@ -53,7 +53,7 @@ namespace
     }
 }
 
-const char* DriveEffect::xmlTypeName = "eightTrackDrive";
+const char* DriveEffect::xmlTypeName = "hachiDrive";
 
 juce::StringArray DriveEffect::cabNames()
 {
@@ -320,7 +320,7 @@ bool DriveEffect::loadImpulseResponse(const juce::File& file, juce::String& erro
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
     if (reader == nullptr)
     {
-        error = "It isn't an audio file 8track can read.";
+        error = "It isn't an audio file Hachi Studio can read.";
         return false;
     }
     if (reader->lengthInSamples > (juce::int64) (reader->sampleRate * 10.0))

@@ -18,6 +18,9 @@ PianoRoll::PianoRoll(AudioEngine& e, Project& p) : engine(e), project(p)
 {
     closeButton.onClick = [this] { if (onClose) onClose(); };
     addAndMakeVisible(closeButton);
+    drums.setTooltip("Edit this clip as drum steps, with hit types and rolls");
+    drums.onClick = [this] { if (onShowDrums) onShowDrums(clipId); };
+    addChildComponent(drums);
     for (const int denominator : { 2, 4, 8, 16, 32 })
         subdivision.addItem("1/" + juce::String(denominator), denominator);
     subdivision.setSelectedId(16, juce::dontSendNotification);
@@ -56,8 +59,20 @@ PianoRoll::PianoRoll(AudioEngine& e, Project& p) : engine(e), project(p)
     setWantsKeyboardFocus(true);
 }
 
+PianoRoll::~PianoRoll()
+{
+    releaseKeys(true);
+}
+
+void PianoRoll::visibilityChanged()
+{
+    if (!isVisible())
+        releaseKey();
+}
+
 void PianoRoll::setClip(juce::int64 id)
 {
+    releaseKey();
     clipId = id;
     selected.clear();
     selectionBeforeDrag.clear();
@@ -68,6 +83,7 @@ void PianoRoll::setClip(juce::int64 id)
     insertionBeat.reset();
     drag = Drag::None;
     updateSelectionControls();
+    updateDrumsButton();
     centreOnNotes();
     repaint();
 }
@@ -77,6 +93,7 @@ void PianoRoll::refresh()
     auto* mc = clip();
     if (clipId != 0 && mc == nullptr)
     {
+        releaseKey();
         // The clip went away (deleted, undone, or replaced by an edit that cut it).
         clipId = 0;
         if (onClose)
@@ -86,6 +103,7 @@ void PianoRoll::refresh()
     if (mc != nullptr)
         std::erase_if(selected, [&](const auto& note) { return mc->getSequence().getNoteFor(note) == nullptr; });
     updateSelectionControls();
+    updateDrumsButton();
     repaint();
 }
 
@@ -111,6 +129,71 @@ juce::Rectangle<int> PianoRoll::expressionArea() const
 {
     auto area = getLocalBounds().withTrimmedTop(kHeaderHeight);
     return area.removeFromBottom(kExpressionHeight).withTrimmedLeft(kKeyboardWidth);
+}
+
+juce::Rectangle<int> PianoRoll::keyboardArea() const
+{
+    return gridArea().withX(0).withWidth(kKeyboardWidth);
+}
+
+void PianoRoll::pressKey(float y)
+{
+    auto* mc = clip();
+    int track = -1;
+    if (mc == nullptr || project.getArrangement().findClip(clipId, &track) == nullptr)
+        return;
+    const auto area = keyboardArea().toFloat();
+    const int note = noteAtY(juce::jlimit(area.getY(), area.getBottom() - 1.0f, y));
+    if (note == heldKey)
+        return;
+    releaseKey();
+
+    const Key key { note, track, mc->getMidiChannel().getChannelNumber(), juce::Time::getMillisecondCounter(), true };
+    std::erase_if(keys, [&](const Key& k)   // still sounding from the last press
+    {
+        const bool same = k.note == note && k.track == track && k.channel == key.channel;
+        if (same)
+            sendKey(k, false);
+        return same;
+    });
+    sendKey(key, true);
+    keys.push_back(key);
+    heldKey = note;
+    repaint();
+}
+
+void PianoRoll::releaseKey()
+{
+    if (heldKey < 0)
+        return;
+    heldKey = -1;
+    for (auto& k : keys)
+        k.held = false;
+    startTimer(10);
+    repaint();
+}
+
+void PianoRoll::releaseKeys(bool now)
+{
+    const auto time = juce::Time::getMillisecondCounter();
+    std::erase_if(keys, [&](const Key& k)
+    {
+        const bool due = now || (!k.held && time - k.pressedAt >= kMinKeyMs);
+        if (due)
+            sendKey(k, false);
+        return due;
+    });
+    if (std::none_of(keys.begin(), keys.end(), [](const Key& k) { return !k.held; }))
+        stopTimer();
+}
+
+void PianoRoll::sendKey(const Key& k, bool on)
+{
+    // Injected at the start of the track, so it goes wherever the clip's notes do:
+    // the arpeggiator, the instrument and any hardware MIDI output.
+    if (auto* t = engine.getAudioTrack(k.track))
+        t->injectLiveMidiMessage(on ? juce::MidiMessage::noteOn(k.channel, k.note, (juce::uint8) 100)
+                                    : juce::MidiMessage::noteOff(k.channel, k.note), {});
 }
 
 float PianoRoll::yForValue(int value) const
@@ -213,6 +296,17 @@ bool PianoRoll::isSelected(const juce::ValueTree& note) const
     return std::find(selected.begin(), selected.end(), note) != selected.end();
 }
 
+void PianoRoll::updateDrumsButton()
+{
+    const bool show = canShowDrums != nullptr && canShowDrums(clipId);
+    if (drums.isVisible() != show)
+    {
+        drums.setVisible(show);
+        resized();
+        repaint();
+    }
+}
+
 void PianoRoll::updateSelectionControls()
 {
     quantize.setEnabled(!selected.empty());
@@ -239,7 +333,7 @@ void PianoRoll::paint(juce::Graphics& g)
     g.setColour(Theme::textDim);
     g.setFont(Theme::font(11.0f));
     g.drawText("Click to add  |  Right-drag to select  |  Right-click for note actions",
-               getLocalBounds().withHeight(kHeaderHeight).withTrimmedLeft(220).withTrimmedRight(399),
+               getLocalBounds().withHeight(kHeaderHeight).withTrimmedLeft(220).withTrimmedRight(drums.isVisible() ? 499 : 399),
                juce::Justification::centredLeft, true);
 
     if (mc == nullptr)
@@ -252,7 +346,7 @@ void PianoRoll::paint(juce::Graphics& g)
         const bool black = isBlackKey(note);
         g.setColour(black ? Theme::bg.darker(0.25f) : Theme::panel.darker(0.1f));
         g.fillRect((float) area.getX(), y, (float) area.getWidth(), (float) kRowHeight);
-        g.setColour(black ? juce::Colour(0xff202226) : juce::Colour(0xffd8d8d8));
+        g.setColour(note == heldKey ? Theme::accent : black ? juce::Colour(0xff202226) : juce::Colour(0xffd8d8d8));
         g.fillRect(0.0f, y, (float) kKeyboardWidth - 1.0f, (float) kRowHeight - 0.5f);
         if (note % 12 == 0)
         {
@@ -328,6 +422,8 @@ void PianoRoll::resized()
 
     auto row = getLocalBounds().withHeight(kHeaderHeight);
     closeButton.setBounds(row.removeFromRight(76).reduced(4, 3));
+    if (drums.isVisible())
+        drums.setBounds(row.removeFromRight(100).reduced(4, 3));
     quantize.setBounds(row.removeFromRight(84).reduced(4, 3));
     subdivision.setBounds(row.removeFromRight(74).reduced(4, 3));
     expression.setBounds(row.removeFromRight(158).reduced(4, 3));
@@ -338,7 +434,8 @@ void PianoRoll::mouseMove(const juce::MouseEvent& e)
 {
     bool edge = false;
     const auto* n = gridArea().contains(e.getPosition()) ? noteAt(e.position, edge) : nullptr;
-    setMouseCursor(n == nullptr ? juce::MouseCursor::NormalCursor
+    setMouseCursor(keyboardArea().contains(e.getPosition()) ? juce::MouseCursor::PointingHandCursor
+                   : n == nullptr ? juce::MouseCursor::NormalCursor
                    : edge       ? juce::MouseCursor::LeftRightResizeCursor
                                 : juce::MouseCursor::DraggingHandCursor);
 }
@@ -354,6 +451,12 @@ void PianoRoll::mouseDown(const juce::MouseEvent& e)
     if (expressionArea().contains(e.getPosition()))
     {
         expressionMouseDown(e);
+        return;
+    }
+    if (keyboardArea().contains(e.getPosition()))
+    {
+        if (!e.mods.isPopupMenu())
+            pressKey(e.position.y);
         return;
     }
     if (!gridArea().contains(e.getPosition()))
@@ -419,6 +522,11 @@ void PianoRoll::updateMarquee(const juce::MouseEvent& e)
 
 void PianoRoll::mouseDrag(const juce::MouseEvent& e)
 {
+    if (heldKey >= 0)
+    {
+        pressKey(e.position.y);
+        return;
+    }
     if (drag == Drag::Velocity || drag == Drag::Controller)
     {
         editExpression(e);
@@ -476,6 +584,7 @@ void PianoRoll::mouseDrag(const juce::MouseEvent& e)
 
 void PianoRoll::mouseUp(const juce::MouseEvent& e)
 {
+    releaseKey();
     const auto finishedDrag = std::exchange(drag, Drag::None);
     if (finishedDrag == Drag::Select)
     {

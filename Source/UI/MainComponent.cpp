@@ -1,11 +1,13 @@
 #include "MainComponent.h"
 #include "BounceDialog.h"
+#include "SongDialog.h"
 #include "../Audio/AutomationLanes.h"
 #include "Busy.h"
 #include "AudioSettingsDialog.h"
 #include "MidiSettingsDialog.h"
 #include "ShortcutHelp.h"
 #include "../Audio/DrumSampler.h"
+#include "../Project/LegacyNames.h"
 #include "../Audio/Mp3Encoder.h"
 
 using namespace Shortcuts;
@@ -27,7 +29,18 @@ namespace
 
     juce::File projectsRoot()
     {
-        return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("8track-projects");
+        return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Hachi Studio Projects");
+    }
+
+    constexpr int kSongItemID = 100000;   // not a command
+
+    /** A song's name in a menu, with the folder it's in if another there is called the same. */
+    juce::String menuName(const juce::StringArray& names, int index, const juce::File& folder)
+    {
+        for (int i = 0; i < names.size(); ++i)
+            if (i != index && names[i].equalsIgnoreCase(names[index]))
+                return names[index] + " (in " + folder.getParentDirectory().getFileName() + ")";
+        return names[index];
     }
 
     /** Buttons and sliders shouldn't take keyboard focus, so Space etc. always reach the shortcuts. */
@@ -83,10 +96,18 @@ MainComponent::MainComponent()
     mixer->addMouseListener(this, true);
     pianoRoll = std::make_unique<PianoRoll>(engine, project);
     pianoRoll->addMouseListener(this, true);
-    pianoRoll->onClose = [this] { closePianoRoll(); };
+    pianoRoll->onClose = [this] { closeNoteEditor(); };
+    pianoRoll->canShowDrums = [this](juce::int64 id) { return DrumClipEditor::samplerFor(engine, project, id) != nullptr; };
+    pianoRoll->onShowDrums = [this](juce::int64 id) { openDrumEditor(id); };
     addChildComponent(*pianoRoll);
+    drumEditor = std::make_unique<DrumClipEditor>(engine, project);
+    drumEditor->addMouseListener(this, true);
+    drumEditor->onClose = [this] { closeNoteEditor(); };
+    drumEditor->onShowPianoRoll = [this](juce::int64 id) { openPianoRoll(id); };
+    addChildComponent(*drumEditor);
 
     auto& props = engine.getTracktion().getPropertyStorage().getPropertiesFile();
+    library = std::make_unique<SongLibrary>(projectsRoot(), props);
     mixerHeight = props.getIntValue("mixerHeight", mixerHeight);
     pianoRollHeight = props.getIntValue("pianoRollHeight", pianoRollHeight);
     divider.panelHeight = [this] { return limitPanelHeight(wantedPanelHeight()); };
@@ -94,7 +115,7 @@ MainComponent::MainComponent()
     divider.onDragEnd = [this] { savePanelHeights(); };
     divider.onReset = [this] { setPanelHeight(MixerPanel::kHeight); savePanelHeights(); };
     addChildComponent(divider);
-    arrange->getLanes().onEditMidiClip = [this](juce::int64 id) { openPianoRoll(id); };
+    arrange->getLanes().onEditMidiClip = [this](juce::int64 id) { openClipEditor(id); };
     arrange->getLanes().onCut = [this] { perform(cmdCut, Context::Arrangement); };
     arrange->getLanes().onCopy = [this] { perform(cmdCopy, Context::Arrangement); };
     arrange->getLanes().onDuplicate = [this] { askToDuplicate(); };
@@ -104,6 +125,7 @@ MainComponent::MainComponent()
 
     transport->onPlay = [this] { if (engine.getState() == AudioEngine::State::Stopped) engine.play(); };
     transport->onStop = [this] { engine.stop(); };
+    transport->onSongDetails = [this] { showSongDetails(); };
     transport->onRecall = [this] { perform(cmdRecall); };
     transport->onRecord = [this] { toggleRecord(); };
     transport->onToStart = [this] { perform(cmdToStart); };
@@ -127,6 +149,7 @@ MainComponent::MainComponent()
     disableFocus(*this);
     setWantsKeyboardFocus(true);
     pianoRoll->setWantsKeyboardFocus(true);
+    drumEditor->setWantsKeyboardFocus(true);
     arrange->getRuler().setWantsKeyboardFocus(true);
     mixer->setWantsKeyboardFocus(true);
     juce::Desktop::getInstance().addFocusChangeListener(this);
@@ -145,6 +168,7 @@ MainComponent::~MainComponent()
     arrange->removeMouseListener(this);
     mixer->removeMouseListener(this);
     pianoRoll->removeMouseListener(this);
+    drumEditor->removeMouseListener(this);
 #if JUCE_MAC
     juce::MenuBarModel::setMacMainMenu(nullptr);
 #endif
@@ -176,6 +200,8 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
         return;
     if (pianoRollVisible && (clicked == pianoRoll.get() || pianoRoll->isParentOf(clicked)))
         pianoRoll->grabKeyboardFocus();
+    else if (drumEditorVisible && (clicked == drumEditor.get() || drumEditor->isParentOf(clicked)))
+        drumEditor->grabKeyboardFocus();
     else if (mixerVisible && (clicked == mixer.get() || mixer->isParentOf(clicked)))
         mixer->grabKeyboardFocus();
     else if (clicked != &arrange->getRuler() || !arrange->getRuler().isSongwritingArea(e.position))
@@ -188,10 +214,11 @@ void MainComponent::resized()
     if (menuBar != nullptr)
         menuBar->setBounds(r.removeFromTop(24));
     transport->setBounds(r.removeFromTop(52));
-    const bool panelVisible = pianoRollVisible || mixerVisible;
+    const bool panelVisible = noteEditorVisible() || mixerVisible;
     if (panelVisible)
     {
-        auto& panel = pianoRollVisible ? (juce::Component&) *pianoRoll : (juce::Component&) *mixer;
+        auto& panel = pianoRollVisible ? (juce::Component&) *pianoRoll
+                    : drumEditorVisible ? (juce::Component&) *drumEditor : (juce::Component&) *mixer;
         panel.setBounds(r.removeFromBottom(limitPanelHeight(wantedPanelHeight())));
         divider.setBounds(r.withTop(r.getBottom()).withHeight(PanelDivider::kThickness)
                               .translated(0, -PanelDivider::kThickness / 2));
@@ -204,7 +231,8 @@ void MainComponent::resized()
 int MainComponent::limitPanelHeight(int height) const
 {
     constexpr int kMinArrange = 180;
-    const int least = pianoRollVisible ? PianoRoll::kMinHeight : MixerPanel::kMinHeight;
+    const int least = pianoRollVisible ? PianoRoll::kMinHeight
+                    : drumEditorVisible ? DrumClipEditor::kMinHeight : MixerPanel::kMinHeight;
     int most = getHeight() - transport->getBottom() - kMinArrange;
     if (pianoRollVisible)
         most = juce::jmin(most, PianoRoll::kMaxHeight);
@@ -259,10 +287,15 @@ void MainComponent::timerCallback()
     arrange->tick();
     if (pianoRollVisible && engine.getState() != AudioEngine::State::Stopped)
         pianoRoll->repaint();   // playhead
+    if (drumEditorVisible && engine.getState() != AudioEngine::State::Stopped)
+        drumEditor->repaint();
 
     if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
     {
-        const auto title = project.getName() + (project.isDirty() ? " (edited)" : "") + " - 8track";
+        const auto artist = project.getArtist();
+        const auto song = artist.isEmpty() ? project.getName()
+            : SongLibrary::nameWithArtist({ project.getFolder(), project.getName(), artist });
+        const auto title = song + (project.isDirty() ? " (edited)" : "") + " - Hachi Studio";
         if (window->getName() != title)
             window->setName(title);
     }
@@ -283,6 +316,8 @@ void MainComponent::projectChanged()
     mixer->refresh();
     if (pianoRollVisible)
         pianoRoll->refresh();
+    else if (drumEditorVisible)
+        drumEditor->refresh();
     menuItemsChanged();
 }
 
@@ -491,29 +526,48 @@ void MainComponent::setRangeMode(AudioEngine::RangeMode mode)
     arrange->viewChanged();
 }
 
+void MainComponent::openClipEditor(juce::int64 clipId)
+{
+    if (DrumClipEditor::samplerFor(engine, project, clipId) != nullptr)
+        openDrumEditor(clipId);
+    else
+        openPianoRoll(clipId);
+}
+
 void MainComponent::openPianoRoll(juce::int64 clipId)
 {
-    pianoRoll->setVisible(true);
-    pianoRollVisible = true;
-    mixer->setVisible(false);
-    resized();
+    showNoteEditor(true, false);
     pianoRoll->setClip(clipId);
     pianoRoll->grabKeyboardFocus();
 }
 
-void MainComponent::closePianoRoll()
+void MainComponent::openDrumEditor(juce::int64 clipId)
 {
-    pianoRollVisible = false;
-    pianoRoll->setVisible(false);
-    mixer->setVisible(mixerVisible);
+    showNoteEditor(false, true);
+    drumEditor->setClip(clipId);
+    drumEditor->grabKeyboardFocus();
+}
+
+void MainComponent::showNoteEditor(bool roll, bool drums)
+{
+    pianoRollVisible = roll;
+    drumEditorVisible = drums;
+    pianoRoll->setVisible(roll);
+    drumEditor->setVisible(drums);
+    mixer->setVisible(mixerVisible && !roll && !drums);
     resized();
+}
+
+void MainComponent::closeNoteEditor()
+{
+    showNoteEditor(false, false);
     grabKeyboardFocus();
 }
 
 void MainComponent::toggleMixer()
 {
-    if (pianoRollVisible)
-        closePianoRoll();
+    if (noteEditorVisible())
+        closeNoteEditor();
     mixerVisible = !mixerVisible;
     mixer->setVisible(mixerVisible);
     transport->setMixerVisible(mixerVisible);
@@ -538,6 +592,8 @@ Shortcuts::Context MainComponent::shortcutContext() const
         return Context::Text;
     if (pianoRollVisible && pianoRoll->hasKeyboardFocus(true))
         return Context::PianoRoll;
+    if (drumEditorVisible && drumEditor->hasKeyboardFocus(true))
+        return Context::DrumEditor;
     if (arrange->getRuler().hasSongwritingCursor() && arrange->getRuler().hasKeyboardFocus(true))
         return Context::Songwriting;
     if (mixerVisible && mixer->hasKeyboardFocus(true))
@@ -582,6 +638,8 @@ void MainComponent::perform(int command, Context context)
         case cmdCloseEditor: case cmdEditSongNote:
             if (context == Context::PianoRoll)
                 pianoRoll->performShortcut(static_cast<Command>(command));
+            else if (context == Context::DrumEditor)
+                drumEditor->performShortcut(static_cast<Command>(command));
             else if (context == Context::Songwriting)
             {
                 if (command == cmdCloseEditor)
@@ -609,6 +667,7 @@ void MainComponent::perform(int command, Context context)
         case cmdOpen:     if (stopped) confirmDiscard([this] { openProject(); }); break;
         case cmdSave:     if (stopped) saveProject(project.isUntitled()); break;
         case cmdSaveAs:   if (stopped) saveProject(true); break;
+        case cmdSetArtist: setArtist(); break;
         case cmdImport:   if (stopped) importAudio(); break;
         case cmdExport:   exportMix(); break;
         case cmdBounce:   if (stopped) showBounce(); break;
@@ -726,9 +785,12 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&)
         case 0:
             m.addItem(item(cmdNew, "New Project", stopped));
             m.addItem(item(cmdOpen, "Open Project...", stopped));
+            m.addSubMenu("Open Recent", recentMenu(stopped));
+            m.addSubMenu("Artists", artistsMenu(stopped));
             m.addSeparator();
             m.addItem(item(cmdSave, "Save", stopped));
             m.addItem(item(cmdSaveAs, "Save As...", stopped));
+            m.addItem(item(cmdSetArtist, "Set Artist..."));
             m.addSeparator();
             m.addItem(item(cmdImport, "Import Audio...", stopped));
             m.addItem(item(cmdBounce, "Bounce Tracks...", stopped));
@@ -870,66 +932,214 @@ void MainComponent::saveProject(bool chooseLocation, std::function<void(bool)> t
     {
         juce::String error;
         const bool ok = project.save(error);
-        if (!ok)
+        if (ok)
+        {
+            library->songUsed(project.getFolder());
+            menuItemsChanged();
+        }
+        else
             showError("Save failed", error);
         if (then) then(ok);
         return;
     }
 
-    projectsRoot().createDirectory();
-    chooser = std::make_shared<juce::FileChooser>("Save project as (a folder will be created)",
-                                                  projectsRoot().getChildFile(project.isUntitled() ? "My Song" : project.getName()));
-    chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
-                             | juce::FileBrowserComponent::warnAboutOverwriting,
-                         [this, then](const juce::FileChooser& fc)
+    const bool untitled = project.isUntitled();
+    auto dialog = std::make_unique<SongDialog>(SongDialog::Mode::save, untitled ? juce::String("My Song") : project.getName(),
+                                               project.getArtist(), library->artistNames(),
+                                               untitled ? projectsRoot() : project.getFolder().getParentDirectory(),
+                                               untitled ? juce::File() : project.getFolder());
+    dialog->onSave = [safe = juce::Component::SafePointer<MainComponent>(this), then](juce::File folder, juce::String artist)
     {
-        auto result = fc.getResult();
-        if (result == juce::File())
+        // Once the dialog has closed.
+        juce::MessageManager::callAsync([safe, then, folder, artist]
         {
-            if (then) then(false);
-            return;
-        }
+            if (safe == nullptr)
+                return;
+            folder.getParentDirectory().createDirectory();
+            safe->project.setArtist(artist);
+            juce::String error;
+            const bool ok = safe->project.saveAs(folder, error);
+            if (ok)
+            {
+                safe->library->songUsed(folder);
+                safe->menuItemsChanged();
+            }
+            else
+                safe->showError("Save failed", error);
+            if (then) then(ok);
+        });
+    };
+    showSongDialog(std::move(dialog), untitled ? "Save Song" : "Save Song As");
+}
 
-        auto folder = result.withFileExtension("");
-        if (folder.existsAsFile())
+void MainComponent::showSongDialog(std::unique_ptr<SongDialog> dialog, const juce::String& title)
+{
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned(dialog.release());
+    options.componentToCentreAround = this;
+    options.dialogTitle = title;
+    options.dialogBackgroundColour = Theme::panel;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.launchAsync();
+}
+
+void MainComponent::setArtist()
+{
+    // A song saved as "Artist - Song" before there were artists: offer that one.
+    auto artist = project.getArtist();
+    if (artist.isEmpty() && !project.isUntitled())
+        artist = project.getName().upToFirstOccurrenceOf(" - ", false, false);
+    if (artist == project.getName())
+        artist.clear();
+    auto dialog = std::make_unique<SongDialog>(SongDialog::Mode::artistOnly, project.getName(), artist, library->artistNames(),
+                                               juce::File(), juce::File());
+    dialog->onSave = [safe = juce::Component::SafePointer<MainComponent>(this)](juce::File, juce::String name)
+    {
+        if (safe != nullptr)
+            safe->project.setArtist(name);
+    };
+    showSongDialog(std::move(dialog), "Set Artist");
+}
+
+void MainComponent::showSongDetails()
+{
+    if (engine.getState() != AudioEngine::State::Stopped || Busy::isBusy())
+        return;
+    if (project.isUntitled())
+    {
+        saveProject(true);   // naming a song is saving it
+        return;
+    }
+    const auto current = project.getFolder();
+    auto dialog = std::make_unique<SongDialog>(SongDialog::Mode::details, project.getName(), project.getArtist(),
+                                               library->artistNames(), current.getParentDirectory(), current);
+    dialog->onSave = [safe = juce::Component::SafePointer<MainComponent>(this)](juce::File folder, juce::String artist)
+    {
+        // Once the dialog has closed.
+        juce::MessageManager::callAsync([safe, folder, artist]
         {
-            showError("Save failed", folder.getFullPathName() + " is a file, not a folder.");
-            if (then) then(false);
-            return;
-        }
+            if (safe == nullptr)
+                return;
+            safe->project.setArtist(artist);
+            const auto before = safe->project.getFolder();
+            if (folder.getFullPathName() == before.getFullPathName())
+                return;
+            juce::String error;
+            if (safe->project.rename(folder.getFileName(), error))
+            {
+                safe->library->songMoved(before, safe->project.getFolder());
+                safe->menuItemsChanged();
+            }
+            else
+                safe->showError("Rename failed", error);
+        });
+    };
+    showSongDialog(std::move(dialog), "Song");
+}
 
-        juce::String error;
-        const bool ok = project.saveAs(folder, error);
-        if (!ok)
-            showError("Save failed", error);
-        if (then) then(ok);
-    });
+void MainComponent::globalFocusChanged(juce::Component*)
+{
+    // Songs may have come or gone while another app was in front.
+    const auto now = juce::Time::getMillisecondCounter();
+    if (library != nullptr && now - lastLibraryRefresh > 5000)
+    {
+        lastLibraryRefresh = now;
+        library->refresh();
+    }
+    menuItemsChanged();
+}
+
+juce::PopupMenu::Item MainComponent::songItem(const SongLibrary::Song& song, const juce::String& text, bool enabled)
+{
+    juce::PopupMenu::Item item(text);
+    item.itemID = kSongItemID;   // the action does the work: the menu may have been rebuilt since
+    item.isEnabled = enabled;
+    item.isTicked = !project.isUntitled() && song.folder == project.getFolder();
+    item.action = [safe = juce::Component::SafePointer<MainComponent>(this), folder = song.folder]
+    {
+        if (safe == nullptr || Busy::isBusy() || safe->isCurrentlyBlockedByAnotherModalComponent()
+            || safe->engine.getState() != AudioEngine::State::Stopped)
+            return;
+        safe->confirmDiscard([safe, folder] { if (safe != nullptr) safe->openProject(folder); });
+    };
+    return item;
+}
+
+juce::PopupMenu MainComponent::recentMenu(bool enabled)
+{
+    juce::PopupMenu menu;
+    const auto songs = library->recent();
+    juce::StringArray names;
+    for (const auto& song : songs)
+        names.add(SongLibrary::nameWithArtist(song));
+    for (size_t i = 0; i < songs.size(); ++i)
+        menu.addItem(songItem(songs[i], menuName(names, (int) i, songs[i].folder), enabled));
+    if (!songs.empty())
+    {
+        menu.addSeparator();
+        juce::PopupMenu::Item clear("Clear Menu");
+        clear.itemID = kSongItemID;
+        clear.action = [safe = juce::Component::SafePointer<MainComponent>(this)]
+        {
+            if (safe == nullptr)
+                return;
+            safe->library->clearRecent();
+            safe->menuItemsChanged();
+        };
+        menu.addItem(clear);
+    }
+    return menu;
+}
+
+juce::PopupMenu MainComponent::artistsMenu(bool enabled)
+{
+    juce::PopupMenu menu;
+    for (const auto& artist : library->artists())
+    {
+        juce::PopupMenu songs;
+        juce::StringArray names;
+        for (const auto& song : artist.songs)
+            names.add(SongLibrary::nameUnderArtist(song));
+        for (size_t i = 0; i < artist.songs.size(); ++i)
+            songs.addItem(songItem(artist.songs[i], menuName(names, (int) i, artist.songs[i].folder), enabled));
+        if (artist.name.isEmpty() && menu.getNumItems() > 0)
+            menu.addSeparator();
+        menu.addSubMenu(artist.name.isEmpty() ? juce::String("No Artist") : artist.name, songs);
+    }
+    return menu;
 }
 
 void MainComponent::openProject()
 {
-    chooser = std::make_shared<juce::FileChooser>("Open an 8track project", projectsRoot(), "*.8track;*.4track");
+    chooser = std::make_shared<juce::FileChooser>("Open a Hachi Studio project", projectsRoot(), juce::String("*.hachi;") + LegacyNames::songPatterns);
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
                              | juce::FileBrowserComponent::canSelectDirectories,
                          [this](const juce::FileChooser& fc)
     {
         auto result = fc.getResult();
-        if (result == juce::File())
-            return;
-
-        juce::String error;
-        bool loaded = false;
-        Busy::runHere("Opening " + (result.isDirectory() ? result : result.getParentDirectory()).getFileName() + "...",
-                      [&] { loaded = project.load(result, error); });
-        if (!loaded)
-        {
-            showError("Couldn't open project", error);
-            return;
-        }
-        if (error.isNotEmpty())
-            showError("Project opened with problems", error);
-        arrange->zoomToFit();
+        if (result != juce::File())
+            openProject(result);
     });
+}
+
+void MainComponent::openProject(const juce::File& folderOrFile)
+{
+    juce::String error;
+    bool loaded = false;
+    Busy::runHere("Opening " + (folderOrFile.isDirectory() ? folderOrFile : folderOrFile.getParentDirectory()).getFileName() + "...",
+                  [&] { loaded = project.load(folderOrFile, error); });
+    if (!loaded)
+    {
+        showError("Couldn't open project", error);
+        return;
+    }
+    if (error.isNotEmpty())
+        showError("Project opened with problems", error);
+    library->songUsed(project.getFolder());
+    menuItemsChanged();
+    arrange->zoomToFit();
 }
 
 void MainComponent::importAudio()
@@ -1160,6 +1370,35 @@ void MainComponent::runDebugSnapshot(const juce::StringArray& args)
                 });
             }
         }
+        else if (args[i] == "--drum-clip" && i + 1 < args.size())   // --drum-clip <track>: a Drum Sampler track with a clip, drum editor open
+        {
+            const int t = args[++i].getIntValue();
+            engine.setTrackMidi(t, true);
+            engine.syncNow();
+            juce::String error;
+            engine.setInstrument(t, DrumSampler::xmlTypeName, error);
+            DrumPattern demo;
+            demo.steps = 32;
+            if (args.contains("--swing"))
+                demo.swing = 50;
+            using Step = DrumPattern::Step;
+            using Hit = DrumPattern::Hit;
+            using Ramp = DrumPattern::Ramp;
+            for (int s = 0; s < 32; s += 8)
+            {
+                demo.setStep(0, s, { true, Hit::Accent });
+                demo.setStep(1, s + 4, { true, s == 24 ? Hit::Flam : Hit::Hit });
+                demo.setStep(1, s + 7, { true, Hit::Ghost });
+            }
+            for (int s = 0; s < 32; s += 2)
+                demo.setStep(2, s, { true, Hit::Hit, s == 14 ? 2 : s == 30 ? 4 : 0, s == 30 ? Ramp::Swell : Ramp::Fade });
+            project.setDrumPattern(0, demo);
+            if (auto* clip = project.placeDrumPattern(t, 0, te::BeatPosition()))
+            {
+                clip->getSequence().addNote(DrumSampler::kFirstNote + 4, te::BeatPosition::fromBeats(1.08), te::BeatDuration::fromBeats(0.1), 81, 0, nullptr);
+                juce::Timer::callAfterDelay(300, [this, id = (juce::int64) clip->itemID.getRawID()] { openClipEditor(id); });
+            }
+        }
         else if (args[i] == "--lanes-demo" && i + 1 < args.size())   // --lanes-demo <track>: a Filter with three lanes drawn
         {
             const int t = args[++i].getIntValue();
@@ -1206,7 +1445,7 @@ void MainComponent::runDebugSnapshot(const juce::StringArray& args)
                     engine.setLanesOpen(t, true);
                 }
         }
-        else if (args[i] == "--instrument" && i + 2 < args.size())   // --instrument <track> <8track instrument, e.g. eightTrackAnalogSynth>
+        else if (args[i] == "--instrument" && i + 2 < args.size())   // --instrument <track> <Hachi Studio instrument, e.g. hachiAnalogSynth>
         {
             const int t = args[++i].getIntValue();
             engine.setTrackMidi(t, true);
@@ -1215,11 +1454,11 @@ void MainComponent::runDebugSnapshot(const juce::StringArray& args)
             if (engine.setInstrument(t, args[++i], error) == nullptr)
                 DBG("instrument failed: " + error);
         }
-        else if (args[i] == "--insert" && i + 2 < args.size())   // --insert <track | master> <AU id, e.g. aufx,dely,appl, or an 8track effect, e.g. eightTrackFilter>
+        else if (args[i] == "--insert" && i + 2 < args.size())   // --insert <track | master> <AU id, e.g. aufx,dely,appl, or a Hachi Studio effect, e.g. hachiFilter>
         {
             const int t = args[i + 1] == "master" ? AudioEngine::kMasterBus : args[i + 1].getIntValue();
             ++i;
-            if (args[i + 1].startsWith("eightTrack"))
+            if (args[i + 1].startsWith("hachi"))
             {
                 juce::String error;
                 if (engine.addEffect(t, args[++i], error) == nullptr)
@@ -1255,6 +1494,10 @@ void MainComponent::runDebugSnapshot(const juce::StringArray& args)
             dialog = std::make_unique<AudioSettingsDialog>(engine);
         else if (args.contains("--bounce"))
             dialog = std::make_unique<BounceDialog>(engine, project);
+        else if (args.contains("--save-song") || args.contains("--song-details") || args.contains("--set-artist"))
+            dialog = std::make_unique<SongDialog>(args.contains("--save-song") ? SongDialog::Mode::save
+                                                  : args.contains("--song-details") ? SongDialog::Mode::details : SongDialog::Mode::artistOnly,
+                                                  "My Song", "", juce::StringArray { "Someone" }, projectsRoot(), juce::File());
         else if (midiSettings)
             dialog = std::make_unique<MidiSettingsDialog>(engine);
         if (dialog != nullptr)
@@ -1290,7 +1533,7 @@ void MainComponent::runDebugSnapshot(const juce::StringArray& args)
                 // --window-width <w>: as if the window's side had been dragged.
                 if (const int i = args.indexOf("--window-width"); i >= 0 && i + 1 < args.size())
                     safeWindow->setBoundsConstrained(safeWindow->getBounds().withWidth(args[i + 1].getIntValue()));
-                // The plugin's own view is native and doesn't draw into a snapshot; the 8track parts do.
+                // The plugin's own view is native and doesn't draw into a snapshot; the Hachi Studio parts do.
                 auto image = safe->createComponentSnapshot(safe->getLocalBounds(), true, 2.0f);
                 output.deleteFile();
                 juce::FileOutputStream stream(output);

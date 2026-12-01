@@ -102,7 +102,7 @@ namespace Cloudseed
 			float totalGain = 3.0 / std::sqrtf(1 + count);
 			totalGain *= (1 + decay * 2);
 
-			// 8track: each tap's delay and gain are the same for the whole block, so work
+			// Hachi Studio: each tap's delay and gain are the same for the whole block, so work
 			// them out once here rather than for every tap of every sample (an expf each:
 			// millions a second with many taps).
 			int tapDelay[MaxTaps];

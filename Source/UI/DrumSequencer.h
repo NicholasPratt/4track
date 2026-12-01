@@ -21,6 +21,13 @@ public:
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
 
+    using StepEdit = std::function<DrumPattern::Step(DrumPattern::Step)>;
+    /** Adds the hit types, roll and roll ramp for a step; choosing one calls edit. */
+    static void addStepItems(juce::PopupMenu&, DrumPattern::Step current, std::function<void(StepEdit)> edit);
+    /** Makes a slider a swing value box. */
+    static void setUpSwing(juce::Slider&);
+    static void paintStep(juce::Graphics&, juce::Rectangle<float>, const DrumPattern::Step&);
+
 private:
     class SlotButton;
 
@@ -32,8 +39,8 @@ private:
     juce::Rectangle<int> cell(int pad, int column) const;
     void timerCallback() override;
     void editStep(int pad, int step, std::function<DrumPattern::Step(DrumPattern::Step)>);
+    void commitSwing();
     void showStepMenu(int pad, int step);
-    static void paintStep(juce::Graphics&, juce::Rectangle<float>, const DrumPattern::Step&);
 
     AudioEngine& engine;
     Project& project;
@@ -45,6 +52,8 @@ private:
     DrumPattern pattern;
     std::array<std::unique_ptr<SlotButton>, DrumPattern::kSlots> slots;
     juce::Slider length { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft };
+    juce::Slider swing;
+    bool draggingSwing = false;   // heard in the preview, but not kept until the mouse is let go
     juce::ComboBox pages, division;
     juce::TextButton clear { "Clear" }, preview { "Preview" };
 };

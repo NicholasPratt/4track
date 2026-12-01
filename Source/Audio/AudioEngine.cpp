@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "../Model/TrackPalette.h"
 #include "RecordingThumbnail.h"
 #include "Effects.h"
 #include "Dynamics.h"
@@ -8,7 +9,7 @@
 class MainOutputGate final : public te::Plugin
 {
 public:
-    static constexpr auto xmlTypeName = "8trackMainOutput";
+    static constexpr auto xmlTypeName = "hachiMainOutput";
     static const char* getPluginName() { return "Main Output"; }
 
     explicit MainOutputGate(te::PluginCreationInfo info)
@@ -74,19 +75,18 @@ private:
 
 namespace
 {
-    constexpr juce::uint32 kPalette[kNumTracks] = {
-        0xff4f9dff, 0xff34c79a, 0xfff2b84b, 0xffef6f6c, 0xffb084f5, 0xff4fd1e0, 0xfff58fc7, 0xffa3d65c
-    };
+    constexpr auto& kPalette = kTrackPalette;
+    static_assert(kPalette.size() == (size_t) kNumTracks);
 
-    const juce::Identifier kRecordCountIn { "eightTrackRecordCountIn" };
-    const juce::Identifier kPlaybackCountIn { "eightTrackPlaybackCountIn" };
+    const juce::Identifier kRecordCountIn { "hachiRecordCountIn" };
+    const juce::Identifier kPlaybackCountIn { "hachiPlaybackCountIn" };
 
-    const juce::Identifier kMidiTrackProperty { "eightTrackMidi" };   // on a track's state: it's a MIDI track
+    const juce::Identifier kMidiTrackProperty { "hachiMidi" };   // on a track's state: it's a MIDI track
 
     // On a bus track's state: its mute and solo buttons. Tracktion's own mute on the track is
     // whether it's silent for either reason; Tracktion's own solo would mute the tracks feeding it.
-    const juce::Identifier kBusMute { "eightTrackBusMute" };
-    const juce::Identifier kBusSolo { "eightTrackBusSolo" };
+    const juce::Identifier kBusMute { "hachiBusMute" };
+    const juce::Identifier kBusSolo { "hachiBusSolo" };
 
     constexpr float kMinDb = -60.0f;   // the UI treats this as -inf
     constexpr float kOffDb = -100.0f;  // Tracktion's silence
@@ -126,7 +126,7 @@ namespace
 
     struct EngineBehaviour : te::EngineBehaviour
     {
-        // A plugin that crashes while being scanned takes down a helper process, not 8track.
+        // A plugin that crashes while being scanned takes down a helper process, not Hachi Studio.
         bool canScanPluginsOutOfProcess() override { return true; }
         // A muted track that keys a compressor or gate keeps running, but mustn't be heard through the buses.
         bool shouldProcessAuxSendWhenTrackIsMuted(te::AuxSendPlugin&) override { return false; }
@@ -135,6 +135,12 @@ namespace
 
 namespace
 {
+   #if JUCE_UNIT_TESTS
+    constexpr const char* kSettingsName = "Hachi Studio Tests";   // not the user's settings
+   #else
+    constexpr const char* kSettingsName = "Hachi Studio";
+   #endif
+
     /** With no UI (tests), Tracktion's long tasks (rendering) just run to the end. */
     struct HeadlessBehaviour : AudioUIBehaviour
     {
@@ -146,7 +152,7 @@ namespace
 }
 
 AudioEngine::AudioEngine(std::unique_ptr<te::UIBehaviour> ui)
-    : engine("8track", ui != nullptr ? std::move(ui) : std::make_unique<HeadlessBehaviour>(),
+    : engine(kSettingsName, ui != nullptr ? std::move(ui) : std::make_unique<HeadlessBehaviour>(),
              std::make_unique<EngineBehaviour>())
 {
     // Tracktion spreads the mix over worker threads. Joining them to the audio device's
@@ -170,7 +176,7 @@ AudioEngine::AudioEngine(std::unique_ptr<te::UIBehaviour> ui)
     for (int t = 0; t < kNumTracks; ++t)
     {
         tracks[(size_t) t].name = "Track " + juce::String(t + 1);
-        tracks[(size_t) t].colour = kPalette[t];
+        tracks[(size_t) t].colour = kPalette[(size_t) t];
     }
 
     loopWatcher.tick = [this] { checkLoopWrap(); };
@@ -284,20 +290,20 @@ void AudioEngine::setInputPaired(int firstChannel, bool stereo)
 
 void AudioEngine::setUpInputLayout()
 {
-    // Tracktion's default groups inputs into stereo pairs. 8track starts each audio
+    // Tracktion's default groups inputs into stereo pairs. Hachi Studio starts each audio
     // interface as mono channels the first time it's used; after that, whatever pairs
     // the user sets up in Audio Settings are kept (Tracktion saves them per device).
     auto* device = getDeviceManager().getCurrentAudioDevice();
     if (device == nullptr)
         return;
     auto& props = engine.getPropertyStorage().getPropertiesFile();
-    auto seen = juce::StringArray::fromLines(props.getValue("8trackInputLayoutDevices"));
+    auto seen = juce::StringArray::fromLines(props.getValue("hachiInputLayoutDevices"));
     seen.removeEmptyStrings();
     const auto key = device->getTypeName() + ":" + device->getName();
     if (seen.contains(key))
         return;
     seen.add(key);
-    props.setValue("8trackInputLayoutDevices", seen.joinIntoString("\n"));
+    props.setValue("hachiInputLayoutDevices", seen.joinIntoString("\n"));
     engine.getDeviceManager().setAllWaveInputsToNumChannels(1);
 }
 
@@ -361,7 +367,7 @@ void AudioEngine::attachEdit(te::Edit* newEdit, bool freshEdit)
         for (int t = 0; t < kNumTracks; ++t)
         {
             tracks[(size_t) t].name = "Track " + juce::String(t + 1);
-            tracks[(size_t) t].colour = kPalette[t];
+            tracks[(size_t) t].colour = kPalette[(size_t) t];
             tracks[(size_t) t].monitor = (int) MonitorMode::Off;
             tracks[(size_t) t].inputType = (int) InputType::Mono;
             tracks[(size_t) t].inputChannel = 0;
@@ -538,7 +544,7 @@ void AudioEngine::pullAll()
 
         p.name = last.name = s.track->getName().isNotEmpty() ? s.track->getName() : "Track " + juce::String(t + 1);
         const auto colour = s.track->getColour();
-        p.colour = last.colour = colour.isTransparent() ? kPalette[t] : colour.getARGB();
+        p.colour = last.colour = colour.isTransparent() ? kPalette[(size_t) t] : colour.getARGB();
         p.volumeDb = last.volumeDb = toUiDb(s.volume->getVolumeDb());
         p.pan = last.pan = s.volume->getPan();
         p.mute = last.mute = s.track->isMuted(false);
@@ -1113,7 +1119,7 @@ te::Plugin* AudioEngine::setInstrument(int track, const juce::String& instrument
     auto type = EffectPlugin::findType(instrumentType);
     if (!type || type->kind != EffectPlugin::Kind::Instrument)
     {
-        error = "8track doesn't have an instrument called " + instrumentType.quoted() + ".";
+        error = "Hachi Studio doesn't have an instrument called " + instrumentType.quoted() + ".";
         return nullptr;
     }
     auto plugin = edit->getPluginCache().createNewPlugin(instrumentType, {});
@@ -1204,7 +1210,7 @@ te::AutomatableParameter* AudioEngine::findAutomationTarget(int track, const juc
 // MIDI assign
 namespace
 {
-    const juce::Identifier kAssignments { "EIGHTTRACK_MIDI_ASSIGN" }, kAssignment { "ASSIGN" },
+    const juce::Identifier kAssignments { "HACHI_MIDI_ASSIGN" }, kAssignment { "ASSIGN" },
                            kParamProp { "param" }, kChannelProp { "channel" }, kControllerProp { "cc" };
 }
 
@@ -1314,11 +1320,11 @@ void AudioEngine::handleController(int channel, int controller, int value)
 // MIDI devices
 namespace
 {
-    const juce::Identifier kMidiInProperty { "eightTrackMidiIn" };
-    const juce::Identifier kMidiChannelProperty { "eightTrackMidiChannel" };
+    const juce::Identifier kMidiInProperty { "hachiMidiIn" };
+    const juce::Identifier kMidiChannelProperty { "hachiMidiChannel" };
 
     /** Each MIDI track records from its own virtual input, which picks the device and channel. */
-    juce::String trackMidiInputName(int track) { return "8track Track " + juce::String(track + 1); }
+    juce::String trackMidiInputName(int track) { return "Hachi Studio Track " + juce::String(track + 1); }
 }
 
 std::vector<std::shared_ptr<te::MidiInputDevice>> AudioEngine::physicalMidiInputs() const
@@ -1628,7 +1634,7 @@ te::Plugin* AudioEngine::addEffect(int track, const juce::String& effectType, ju
     const auto type = EffectPlugin::findType(effectType);
     if (!type || type->kind == EffectPlugin::Kind::Instrument)
     {
-        error = "8track doesn't have an effect called " + effectType.quoted() + ".";
+        error = "Hachi Studio doesn't have an effect called " + effectType.quoted() + ".";
         return nullptr;
     }
     const bool midiEffect = type->kind == EffectPlugin::Kind::MidiEffect;
@@ -1880,7 +1886,7 @@ void AudioEngine::allNotesOff()
 {
     chordPreview.stop();
     if (edit != nullptr)
-        te::midiPanic(*edit, false);   // 8track's instruments take it on their next block; plugins send CC 123
+        te::midiPanic(*edit, false);   // Hachi Studio's instruments take it on their next block; plugins send CC 123
     for (int port = 0; port < MidiOutSender::kMaxPorts; ++port)
         midiOutSender.allNotesOff(port);   // unopened ports are skipped
 }
@@ -1933,7 +1939,7 @@ bool AudioEngine::record(const juce::File& takeFolder, juce::String& error)
     }
 
     // Takes go in the project's Audio folder, and replace (non-destructively trim) whatever
-    // they're recorded over, like the rest of 8track's editing.
+    // they're recorded over, like the rest of Hachi Studio's editing.
     const auto replaceMode = te::WaveInputDevice::getMergeModes()[1];
     for (auto* device : engine.getDeviceManager().getWaveInputDevices())
     {
