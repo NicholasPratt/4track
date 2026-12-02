@@ -374,7 +374,7 @@ te::MidiClip* Project::createMidiClip(int track, juce::int64 start, juce::int64 
         Clip c;
         c.midi = true;
         c.sourceLength = Clip::kMidiSourceLength;
-        c.start = juce::jmax<juce::int64>(0, start);
+        c.start = std::max<juce::int64>(0, start);
         c.length = length;
         newId = a.insertClip(track, c);
         return newId != 0;
@@ -384,7 +384,7 @@ te::MidiClip* Project::createMidiClip(int track, juce::int64 start, juce::int64 
 
     // The Edit gave the new clip its own id; it's the MIDI clip now at that position.
     for (auto& c : arrangement.tracks[(size_t) track])
-        if (c.midi && std::abs(c.start - juce::jmax<juce::int64>(0, start)) <= 1)
+        if (c.midi && std::abs(c.start - std::max<juce::int64>(0, start)) <= 1)
             return getMidiClip(c.id);
     return nullptr;
 }
@@ -394,7 +394,7 @@ te::MidiClip* Project::addMidiBar(int track, juce::int64 position)
     if (!engine.isTrackMidi(track) || engine.getState() == AudioEngine::State::Recording)
         return nullptr;
 
-    position = juce::jmax<juce::int64>(0, position);
+    position = std::max<juce::int64>(0, position);
     const double bar = engine.getSamplesPerBeat() * juce::jmax(1, engine.beatsPerBar.load());
     const double index = std::floor((double) position / bar);
     auto start = (juce::int64) std::llround(index * bar);
@@ -569,7 +569,7 @@ namespace
         juce::AudioBuffer<float> block(2, 32768);
         for (auto blockEnd = reader->lengthInSamples; blockEnd > 0;)
         {
-            const int count = (int) juce::jmin<juce::int64>(block.getNumSamples(), blockEnd);
+            const int count = (int) std::min<juce::int64>(block.getNumSamples(), blockEnd);
             block.clear();
             reader->read(&block, 0, count, blockEnd - count, true, true);
             for (int i = count; --i >= 0;)
@@ -736,7 +736,7 @@ bool Project::renderClips(const std::vector<Clip>& clips, const juce::File& dest
         buffer.clear();
         for (juce::int64 done = 0; done < samples;)
         {
-            const int n = (int) juce::jmin<juce::int64>(kBlock, samples - done);
+            const int n = (int) std::min<juce::int64>(kBlock, samples - done);
             if (!writer->writeFromAudioSampleBuffer(buffer, 0, n))
                 return false;
             done += n;
@@ -767,7 +767,7 @@ bool Project::renderClips(const std::vector<Clip>& clips, const juce::File& dest
 
         for (juce::int64 done = 0; done < c.length;)
         {
-            const int n = (int) juce::jmin<juce::int64>(kBlock, c.length - done);
+            const int n = (int) std::min<juce::int64>(kBlock, c.length - done);
             buffer.clear();
             if (resample)
                 resampler.getNextAudioBlock(juce::AudioSourceChannelInfo(&buffer, 0, n));
@@ -896,7 +896,7 @@ bool Project::importAudio(const juce::File& file, int track, juce::int64 positio
         Clip c;
         c.file = dest;
         c.sourceLength = length;
-        c.start = juce::jmax<juce::int64>(0, position);
+        c.start = std::max<juce::int64>(0, position);
         c.length = length;
         c.fadeIn = c.fadeOut = Arrangement::kEdgeFade;
         return a.insertClip(track, c) != 0;

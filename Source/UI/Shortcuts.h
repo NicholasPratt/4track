@@ -116,14 +116,20 @@ namespace Shortcuts
         return nullptr;
     }
 
+   #if JUCE_MAC
+    inline constexpr bool isMac = true;
+   #else
+    inline constexpr bool isMac = false;   // JUCE_MAC is only defined on a Mac, so it can't be a value
+   #endif
+
     inline juce::String keys(const Binding& binding)
     {
         const auto describe = [](int code, int modifiers)
         {
             if (code == juce::KeyPress::backspaceKey)
-                return juce::String(JUCE_MAC ? "Delete" : "Backspace");
+                return juce::String(isMac ? "Delete" : "Backspace");
             if (code == juce::KeyPress::deleteKey)
-                return juce::String(JUCE_MAC ? "Forward Delete" : "Delete");
+                return juce::String(isMac ? "Forward Delete" : "Delete");
             return juce::KeyPress(code, juce::ModifierKeys(modifiers), 0).getTextDescriptionWithIcons();
         };
         auto result = describe(binding.key, binding.modifiers);

@@ -64,7 +64,7 @@ void Ruler::paint(juce::Graphics& g)
     const float barArea = baseHeight - kPunchStripHeight - kSectionHeight;
 
     g.setFont(Theme::font(11.0f));
-    for (auto bar = juce::jmax<juce::int64>(0, firstBar); bar <= lastBar; ++bar)
+    for (auto bar = std::max<juce::int64>(0, firstBar); bar <= lastBar; ++bar)
     {
         const float x = view.xFor((juce::int64) ((double) bar * spBar));
         if (bar % labelEvery == 0)
@@ -229,7 +229,7 @@ void Ruler::mouseDown(const juce::MouseEvent& e)
     }
 
     drag = Drag::Locate;
-    engine.setPosition(juce::jmax<juce::int64>(0, s));
+    engine.setPosition(std::max<juce::int64>(0, s));
     repaint();
     if (onViewChanged) onViewChanged();
 }
@@ -264,7 +264,7 @@ void Ruler::mouseDrag(const juce::MouseEvent& e)
         }
         return;
     }
-    const auto s = juce::jmax<juce::int64>(0, snapped(view.sampleAt(e.position.x), e.mods));
+    const auto s = std::max<juce::int64>(0, snapped(view.sampleAt(e.position.x), e.mods));
 
     switch (drag)
     {

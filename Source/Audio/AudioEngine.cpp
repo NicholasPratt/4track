@@ -1861,7 +1861,7 @@ juce::int64 AudioEngine::getPosition() const
 void AudioEngine::setPosition(juce::int64 newPosition)
 {
     if (edit != nullptr)
-        edit->getTransport().setPosition(toTime(juce::jmax<juce::int64>(0, newPosition)));
+        edit->getTransport().setPosition(toTime(std::max<juce::int64>(0, newPosition)));
 }
 
 void AudioEngine::setRangeMode(RangeMode mode)

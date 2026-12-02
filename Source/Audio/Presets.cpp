@@ -403,9 +403,11 @@ bool Presets::remove(EffectPlugin& effect, const Info& info)
     if (info.factory)
         return false;
     const auto tree = load(info);
+    // To the Trash where there is one; a Linux system without a desktop has none.
     if (const auto sounds = soundsFolder(info, tree); sounds.isDirectory())
-        sounds.moveToTrash();
-    const bool removed = info.file.moveToTrash();
+        if (!sounds.moveToTrash())
+            sounds.deleteRecursively();
+    const bool removed = info.file.moveToTrash() || info.file.deleteFile();
     if (removed && !effect.isFactoryPreset() && effect.getPresetName() == info.name)
         effect.setPresetName({}, false);
     return removed;

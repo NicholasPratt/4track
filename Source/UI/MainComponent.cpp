@@ -507,7 +507,7 @@ void MainComponent::setPunchPoint(bool in)
     {
         engine.punchOut = pos;
         if (engine.punchIn.load() >= pos)
-            engine.punchIn = juce::jmax<juce::int64>(0, pos - engine.getSamplesPerBar() * 2);
+            engine.punchIn = std::max<juce::int64>(0, pos - engine.getSamplesPerBar() * 2);
     }
     if (engine.getRangeMode() == AudioEngine::RangeMode::Off && engine.getState() != AudioEngine::State::Recording)
         engine.setRangeMode(AudioEngine::RangeMode::Punch);
@@ -752,7 +752,7 @@ void MainComponent::movePlayhead(int direction, bool byBar)
     const auto grid = Grid::make(engine, arrange->getView());
     const auto step = static_cast<juce::int64>(byBar ? grid.samplesPerBar() : grid.step);
     const auto pos = grid.snap(engine.getPosition()) + direction * step;
-    engine.setPosition(juce::jmax<juce::int64>(0, pos));
+    engine.setPosition(std::max<juce::int64>(0, pos));
     arrange->viewChanged();
 }
 

@@ -96,6 +96,8 @@ function(configure_hachi_target target)
     set_target_properties(${target} PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
     if(APPLE)
         target_compile_options(${target} PRIVATE -fno-aligned-allocation)
+    elseif(UNIX)
+        target_link_libraries(${target} PRIVATE atomic)   # Tracktion's wider atomics live in libatomic on Linux
     endif()
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_compile_options(${target} PRIVATE -Wno-c2y-extensions)   # noise from Tracktion headers on clang 22

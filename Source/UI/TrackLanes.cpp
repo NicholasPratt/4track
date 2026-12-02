@@ -518,11 +518,11 @@ void TrackLanes::mouseDown(const juce::MouseEvent& e)
             selection.clear();
         marqueeBase = selection;
         if (!e.mods.isPopupMenu())
-            engine.setPosition(juce::jmax<juce::int64>(0, snapped(dragDownSample, e.mods)));
+            engine.setPosition(std::max<juce::int64>(0, snapped(dragDownSample, e.mods)));
         repaint();
         if (onViewChanged) onViewChanged();
         if (e.mods.isPopupMenu())
-            showEmptyMenu(dragDownTrack, juce::jmax<juce::int64>(0, snapped(dragDownSample, e.mods)), dragDownSample);
+            showEmptyMenu(dragDownTrack, std::max<juce::int64>(0, snapped(dragDownSample, e.mods)), dragDownSample);
         return;
     }
 
@@ -556,7 +556,7 @@ void TrackLanes::mouseDown(const juce::MouseEvent& e)
         if (selection.count(dragHit.clipId) == 0)
             selection = { dragHit.clipId };
         repaint();
-        showClipMenu(dragHit.clipId, dragDownTrack, juce::jmax<juce::int64>(0, snapped(dragDownSample, e.mods)));
+        showClipMenu(dragHit.clipId, dragDownTrack, std::max<juce::int64>(0, snapped(dragDownSample, e.mods)));
         dragHit = {};
     }
 }
@@ -577,7 +577,7 @@ std::function<bool(Arrangement&)> TrackLanes::editForDrag(const juce::MouseEvent
     {
         case Zone::Body:
         {
-            const auto shift = juce::jmax<juce::int64>(0, snapped(orig.start + delta, e.mods)) - orig.start;
+            const auto shift = std::max<juce::int64>(0, snapped(orig.start + delta, e.mods)) - orig.start;
             const int trackShift = trackAtY(e.position.y) - dragDownTrack;
             auto ids = selection;
             ids.insert(id);
@@ -630,13 +630,13 @@ std::function<bool(Arrangement&)> TrackLanes::editForDrag(const juce::MouseEvent
         }
         case Zone::FadeIn:
         {
-            const auto fade = juce::jmax<juce::int64>(0, mouse - orig.start);
+            const auto fade = std::max<juce::int64>(0, mouse - orig.start);
             const auto out = orig.fadeOut;
             return [id, fade, out](Arrangement& a) { return a.setFades(id, fade, out); };
         }
         case Zone::FadeOut:
         {
-            const auto fade = juce::jmax<juce::int64>(0, orig.end() - mouse);
+            const auto fade = std::max<juce::int64>(0, orig.end() - mouse);
             const auto in = orig.fadeIn;
             return [id, fade, in](Arrangement& a) { return a.setFades(id, in, fade); };
         }
@@ -652,7 +652,7 @@ void TrackLanes::mouseDrag(const juce::MouseEvent& e)
     {
         auto& param = *autoDrag.param;
         auto& um = project.getEdit().getUndoManager();
-        const auto time = engine.toTime(juce::jmax<juce::int64>(0, snapped(view.sampleAt(e.position.x), e.mods)));
+        const auto time = engine.toTime(std::max<juce::int64>(0, snapped(view.sampleAt(e.position.x), e.mods)));
         if (autoDrag.boundary > 0)
         {
             Automation::moveBoundary(param, autoDrag.boundary, time.inSeconds(), &um);
@@ -1128,7 +1128,7 @@ void TrackLanes::paintCurve(juce::Graphics& g, te::AutomatableParameter& param, 
     juce::Path line;
     for (float x = 0.0f; x <= width + 2.0f; x += 2.0f)
     {
-        const auto time = engine.toTime(juce::jmax<juce::int64>(0, view.sampleAt(x)));
+        const auto time = engine.toTime(std::max<juce::int64>(0, view.sampleAt(x)));
         const float value = automated ? curve.getValueAt(time, fallback) : param.getCurrentValue();
         const float y = yForValue(shape, value, area);
         if (x == 0.0f) line.startNewSubPath(x, y);
@@ -1241,7 +1241,7 @@ void TrackLanes::laneMouseDown(const juce::MouseEvent& e, int track, int lane)
 
     auto& um = project.getEdit().getUndoManager();
     const auto shape = Automation::shapeOf(*param);
-    const auto time = engine.toTime(juce::jmax<juce::int64>(0, snapped(view.sampleAt(e.position.x), e.mods)));
+    const auto time = engine.toTime(std::max<juce::int64>(0, snapped(view.sampleAt(e.position.x), e.mods)));
     if (shape.states)
     {
         if (const int b = boundaryAt(*param, e.position.x); b > 0)
@@ -1385,7 +1385,7 @@ std::optional<TrackLanes::MidiDrop> TrackLanes::midiDropAt(const SourceDetails& 
 
     if (const auto slot = DrumSequencer::draggedSlot(source))
     {
-        double beat = tempo.toBeats(engine.toTime(juce::jmax<juce::int64>(0, position))).inBeats();
+        double beat = tempo.toBeats(engine.toTime(std::max<juce::int64>(0, position))).inBeats();
         if (view.snapOn && !mods.isCommandDown())
         {
             const double step = project.getDrumPattern(*slot).stepBeats();   // on the pattern's own grid
@@ -1399,7 +1399,7 @@ std::optional<TrackLanes::MidiDrop> TrackLanes::midiDropAt(const SourceDetails& 
 
     const auto& payload = *source.description.getArray();
     const auto originalBeat = te::BeatPosition::fromBeats(static_cast<double>(payload[1]));
-    const auto start = engine.toTime(juce::jmax<juce::int64>(0, snapped(position, mods)));
+    const auto start = engine.toTime(std::max<juce::int64>(0, snapped(position, mods)));
     const auto end = tempo.toTime(tempo.toBeats(start) + project.chordDuration(originalBeat));
     const te::TimeRange range(start, end);
     if (!project.canPlaceChord(track, range))
@@ -1479,7 +1479,7 @@ bool TrackLanes::isInterestedInFileDrag(const juce::StringArray& files)
 void TrackLanes::filesDropped(const juce::StringArray& files, int x, int y)
 {
     int track = trackAtY((float) y);
-    const auto position = juce::jmax<juce::int64>(0, snapped(view.sampleAt((float) x), {}));
+    const auto position = std::max<juce::int64>(0, snapped(view.sampleAt((float) x), {}));
     juce::StringArray errors;
 
     for (auto& path : files)

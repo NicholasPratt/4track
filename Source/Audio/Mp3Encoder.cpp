@@ -53,7 +53,7 @@ bool Mp3Encoder::encode([[maybe_unused]] const juce::File& wav, [[maybe_unused]]
 
     for (juce::int64 position = 0; position < reader->lengthInSamples; position += blockSize)
     {
-        const auto samples = (int) juce::jmin<juce::int64>(blockSize, reader->lengthInSamples - position);
+        const auto samples = (int) std::min<juce::int64>(blockSize, reader->lengthInSamples - position);
         if (!reader->read(&pcm, 0, samples, position, true, true)
             || !write(lame_encode_buffer_ieee_float(lame, pcm.getReadPointer(0), pcm.getReadPointer(1),
                                                     samples, bytes.data(), capacity)))
