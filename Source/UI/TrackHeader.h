@@ -27,6 +27,8 @@ public:
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
     std::function<void()> onClicked;
+    /** The height of the clip row beside this header (and of its automation lane). */
+    void setRowHeight(int h) { if (rowHeight != h) { rowHeight = h; resized(); } }
     std::function<void()> onShowMidiSettings;
 
 private:
@@ -44,6 +46,7 @@ private:
     const int index;
     TrackParams& params;
     bool selected = false;
+    int rowHeight = 84;
 
     juce::Label name;
     juce::TextButton arm { "R" }, mute { "M" }, solo { "S" }, monitor { "I" }, automation { "A" };

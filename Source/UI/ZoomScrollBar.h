@@ -4,8 +4,9 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <functional>
 
-/** A horizontal scroll bar whose thumb has a handle at each end: drag one to zoom, with the
-    other end of the view staying where it is. Double-click the thumb to see everything. */
+/** A scroll bar whose thumb has a handle at each end: drag one to zoom, with the other end of
+    the view staying where it is. Double-click the thumb to see everything. Horizontal unless
+    made vertical, when "left" and "right" mean top and bottom. */
 class ZoomScrollBar : public juce::Component,
                       public juce::SettableTooltipClient
 {
@@ -34,7 +35,7 @@ public:
         double visibleAfterWidening(double pixels) const;
     };
 
-    ZoomScrollBar();
+    explicit ZoomScrollBar(bool vertical = false);
 
     /** Ignored during a drag, except for the view itself: the ends of the bar stay put. */
     void setRange(double total, double start, double visible);
@@ -46,10 +47,11 @@ public:
     std::function<void()> onFit, onDragEnd;
 
     enum class Part { none, thumb, leftHandle, rightHandle };
-    Part partAt(float x) const;
+    /** The part at this distance along the bar (x, or y when vertical). */
+    Part partAt(float along) const;
 
     void paint(juce::Graphics&) override;
-    void resized() override { view.width = juce::jmax(1, getWidth()); }
+    void resized() override { view.width = juce::jmax(1, vertical ? getHeight() : getWidth()); }
     void mouseMove(const juce::MouseEvent&) override;
     void mouseExit(const juce::MouseEvent&) override;
     void mouseDown(const juce::MouseEvent&) override;
@@ -63,11 +65,14 @@ public:
     static constexpr double kHandle = 12.0;
 
 private:
+    const bool vertical;
     Geometry view, atStart;
     double leastVisible = 1.0, mostVisible = 1.0e12;
     Part hovered = Part::none, dragging = Part::none;
 
     void setHovered(Part);
+    float along(const juce::MouseEvent& e) const { return vertical ? e.position.y : e.position.x; }
+    float alongAtDown(const juce::MouseEvent& e) const { return vertical ? e.mouseDownPosition.y : e.mouseDownPosition.x; }
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ZoomScrollBar)
 };

@@ -57,8 +57,18 @@ ArrangeView::ArrangeView(AudioEngine& e, Project& p)
     hScroll.onFit = [this] { zoomToFit(); };
     hScroll.onDragEnd = [this] { viewChanged(); };
     addAndMakeVisible(hScroll);
-    vScroll.addListener(this);
-    vScroll.setAutoHide(false);
+
+    // The vertical bar works in pixels at the default track height, so zooming doesn't
+    // change its total: its handles zoom the tracks' height.
+    const auto atDefault = [this] { return (double) TrackLanes::kTrackHeight / lanes.rowHeight; };
+    vScroll.onScroll = [this, atDefault](double start) { lanes.scrollY = juce::roundToInt(start / atDefault()); viewChanged(); };
+    vScroll.onZoom = [this](double start, double visible)
+    {
+        const double rowHeight = (double) TrackLanes::kTrackHeight * juce::jmax(1, lanes.getHeight()) / juce::jmax(1.0, visible);
+        setTrackHeight(juce::roundToInt(rowHeight), start * rowHeight / TrackLanes::kTrackHeight);
+    };
+    vScroll.onFit = [this] { fitTracks(); };
+    vScroll.onDragEnd = [this] { viewChanged(); };
     addAndMakeVisible(vScroll);
     lyricScroll.addListener(this);
     lyricScroll.setSingleStepSize(1);
@@ -69,7 +79,6 @@ ArrangeView::ArrangeView(AudioEngine& e, Project& p)
 
 ArrangeView::~ArrangeView()
 {
-    vScroll.removeListener(this);
     lyricScroll.removeListener(this);
 }
 
@@ -129,9 +138,9 @@ void ArrangeView::viewChanged()
                           visibleRows * Ruler::lyricRowHeight - 4);
     lyricScroll.setRangeLimits(0, ruler.getLyricRowCount(), juce::dontSendNotification);
     lyricScroll.setCurrentRange(ruler.getFirstLyricRow(), visibleRows, juce::dontSendNotification);
-    vScroll.setBounds(r.removeFromRight(12).withTrimmedTop(ruler.timelineHeight()));
+    vScroll.setBounds(r.removeFromRight(ZoomScrollBar::kHeight).withTrimmedTop(ruler.timelineHeight()));
     bottom.removeFromLeft(kHeaderWidth);
-    bottom.removeFromRight(12);
+    bottom.removeFromRight(ZoomScrollBar::kHeight);
     hScroll.setBounds(bottom);
 
     auto top = r.removeFromTop(ruler.timelineHeight());
@@ -153,8 +162,12 @@ void ArrangeView::viewChanged()
     hScroll.setVisibleLimits(TimelineView::kMinSamplesPerPixel * juce::jmax(1, lanes.getWidth()),
                              TimelineView::kMaxSamplesPerPixel * juce::jmax(1, lanes.getWidth()));
     hScroll.setRange(contentEnd, view.viewStart, visible);
-    vScroll.setRangeLimits(0.0, (double) lanes.getContentHeight(), juce::dontSendNotification);
-    vScroll.setCurrentRange((double) lanes.scrollY, (double) lanes.getHeight(), juce::dontSendNotification);
+    const double toDefault = (double) TrackLanes::kTrackHeight / lanes.rowHeight;
+    const double shownHeight = juce::jmax(1, lanes.getHeight()) * toDefault;
+    vScroll.setVisibleLimits(juce::jmax(1, lanes.getHeight()) * (double) TrackLanes::kTrackHeight / TrackLanes::kMaxTrackHeight,
+                             juce::jmax(1, lanes.getHeight()) * (double) TrackLanes::kTrackHeight / TrackLanes::kMinTrackHeight);
+    vScroll.setRange(juce::jmax(lanes.getContentHeight() * toDefault, lanes.scrollY * toDefault + shownHeight),
+                     lanes.scrollY * toDefault, shownHeight);
 
     layoutHeaders();
     ruler.repaint();
@@ -162,8 +175,25 @@ void ArrangeView::viewChanged()
     repaint(0, 0, kHeaderWidth, ruler.timelineHeight());
 }
 
+void ArrangeView::setTrackHeight(int rowHeight, double scrollY)
+{
+    lanes.rowHeight = juce::jlimit(TrackLanes::kMinTrackHeight, TrackLanes::kMaxTrackHeight, rowHeight);
+    lanes.scrollY = juce::roundToInt(scrollY);
+    viewChanged();
+}
+
+void ArrangeView::fitTracks()
+{
+    int rows = 0;
+    for (int t = 0; t < kNumTracks; ++t)
+        rows += engine.areLanesOpen(t) ? 2 : 1;
+    setTrackHeight(lanes.getHeight() / juce::jmax(1, rows), 0.0);
+}
+
 void ArrangeView::layoutHeaders()
 {
+    for (int t = 0; t < kNumTracks; ++t)
+        headers[(size_t) t]->setRowHeight(lanes.rowHeight);
     for (int t = 0; t < kNumTracks; ++t)
         headers[(size_t) t]->setBounds(0, lanes.trackTop(t) - lanes.scrollY, kHeaderWidth, lanes.trackHeight(t));
 }
@@ -171,12 +201,7 @@ void ArrangeView::layoutHeaders()
 void ArrangeView::scrollBarMoved(juce::ScrollBar* sb, double newRangeStart)
 {
     if (sb == &lyricScroll)
-    {
         ruler.setFirstLyricRow(juce::roundToInt(newRangeStart));
-        return;
-    }
-    lanes.scrollY = (int) newRangeStart;
-    viewChanged();
 }
 
 void ArrangeView::projectChanged()

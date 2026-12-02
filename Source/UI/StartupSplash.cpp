@@ -10,6 +10,19 @@ namespace
     float easeOut(float p) { const float q = 1.0f - p; return 1.0f - q * q * q * q; }
     float easeInOut(float p) { return p * p * (3.0f - 2.0f * p); }
 
+    /** "v0.8" for 0.8.0: the patch number only when there is one. */
+    juce::String versionText()
+    {
+       #ifdef JUCE_APPLICATION_VERSION_STRING
+        auto parts = juce::StringArray::fromTokens(JUCE_APPLICATION_VERSION_STRING, ".", {});
+        while (parts.size() > 2 && parts[parts.size() - 1] == "0")
+            parts.remove(parts.size() - 1);
+        return "v" + parts.joinIntoString(".");
+       #else
+        return {};
+       #endif
+    }
+
     /** The name, filling this box's width. */
     juce::Path lettering(juce::Rectangle<float> box)
     {
@@ -144,5 +157,15 @@ void StartupSplash::paintFrame(juce::Graphics& g, juce::Rectangle<float> area, d
         juce::Graphics::ScopedSaveState state(g);
         g.reduceClipRegion(stripe.toNearestInt());
         g.fillPath(letters);
+    }
+
+    // The version, under the end of the name, once the stripes are in.
+    if (const auto version = versionText(); version.isNotEmpty())
+    {
+        const float scale = area.getHeight() / (float) kHeight;
+        g.setColour(juce::Colours::white.withAlpha(0.6f * easeOut(progress(t, 0.45, 0.4))));
+        g.setFont(juce::Font(juce::FontOptions("Avenir Next", 15.0f * scale, juce::Font::bold)));
+        g.drawText(version, juce::Rectangle<float>(text.getX(), text.getBottom() + 6.0f * scale, text.getWidth(), 20.0f * scale),
+                   juce::Justification::centredRight, false);
     }
 }

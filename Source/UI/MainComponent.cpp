@@ -134,6 +134,7 @@ MainComponent::MainComponent()
     transport->onZoomOut = [this] { arrange->zoom(1.0 / 0.6); };
     transport->onToggleMixer = [this] { toggleMixer(); };
     transport->onOpenDrumPatterns = [this] { openDrumPatterns(); };
+    transport->onBounce = [this] { perform(cmdBounce); };
     transport->onGridChanged = [this] { arrange->viewChanged(); };
 
     project.onChanged = [this] { projectChanged(); };
@@ -284,6 +285,7 @@ void MainComponent::timerCallback()
 
     transport->tick(project.canRecall(arrange->getSelectedTrack()));
     transport->setDrumPatternsAvailable(selectedDrumSampler() != nullptr);
+    transport->setBounceAvailable(engine.getState() == AudioEngine::State::Stopped && !project.getArrangement().isEmpty());
     arrange->tick();
     if (pianoRollVisible && engine.getState() != AudioEngine::State::Stopped)
         pianoRoll->repaint();   // playhead
@@ -576,7 +578,13 @@ void MainComponent::toggleMixer()
 
 DrumSampler* MainComponent::selectedDrumSampler() const
 {
-    return dynamic_cast<DrumSampler*>(engine.getInstrument(arrange->getSelectedTrack()));
+    // The selected track's, or else the first track's that has one (a new song's Drums track).
+    if (auto* sampler = dynamic_cast<DrumSampler*>(engine.getInstrument(arrange->getSelectedTrack())))
+        return sampler;
+    for (int t = 0; t < kNumTracks; ++t)
+        if (auto* sampler = dynamic_cast<DrumSampler*>(engine.getInstrument(t)))
+            return sampler;
+    return nullptr;
 }
 
 void MainComponent::openDrumPatterns()
@@ -670,6 +678,7 @@ void MainComponent::perform(int command, Context context)
         case cmdSetArtist: setArtist(); break;
         case cmdImport:   if (stopped) importAudio(); break;
         case cmdExport:   exportMix(); break;
+        case cmdExportStems: exportMix(true); break;
         case cmdBounce:   if (stopped) showBounce(); break;
         case cmdAudioSettings: showAudioSettings(); break;
         case cmdMidiSettings: showMidiSettings(); break;
@@ -795,6 +804,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&)
             m.addItem(item(cmdImport, "Import Audio...", stopped));
             m.addItem(item(cmdBounce, "Bounce Tracks...", stopped));
             m.addItem(item(cmdExport, "Export Audio...", stopped));
+            m.addItem(item(cmdExportStems, "Export Stems...", stopped));
             m.addSeparator();
             m.addItem(item(cmdAudioSettings, "Audio Settings..."));
             m.addItem(item(cmdMidiSettings, "MIDI Settings..."));
@@ -1196,18 +1206,22 @@ void MainComponent::showBounce()
     options.launchAsync();
 }
 
-void MainComponent::exportMix()
+void MainComponent::exportMix(bool stems)
 {
     if (engine.getState() != AudioEngine::State::Stopped)
         return;
     if (project.getArrangement().getEnd() <= 0)
     {
-        showError("Export Audio", "There's nothing to export yet.");
+        showError(stems ? "Export Stems" : "Export Audio", "There's nothing to export yet.");
         return;
     }
 
     using Settings = Project::ExportSettings;
-    auto* dialog = new juce::AlertWindow("Export Audio", {}, juce::MessageBoxIconType::NoIcon, this);
+    auto* dialog = new juce::AlertWindow(stems ? "Export Stems" : "Export Audio",
+                                         stems ? "Each track on its own, as it sounds in the mix (without the master), "
+                                                 "all starting at the top of the song. Muted tracks are left out."
+                                               : juce::String(),
+                                         juce::MessageBoxIconType::NoIcon, this);
     juce::StringArray formats { "WAV" };
     if (Mp3Encoder::isAvailable())
         formats.add("MP3");
@@ -1238,7 +1252,7 @@ void MainComponent::exportMix()
     dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
     dialog->addButton("Choose Location...", 1, juce::KeyPress(juce::KeyPress::returnKey));
     dialog->enterModalState(true, juce::ModalCallbackFunction::create(
-        [safe = juce::Component::SafePointer<MainComponent>(this), format, quality](int result)
+        [safe = juce::Component::SafePointer<MainComponent>(this), format, quality, stems](int result)
         {
             if (safe == nullptr || result != 1)
                 return;
@@ -1252,8 +1266,42 @@ void MainComponent::exportMix()
             {
                 settings.wavBitDepth = quality->getSelectedId();
             }
-            safe->chooseExportFile(settings);
+            if (stems)
+                safe->chooseStemsFolder(settings);
+            else
+                safe->chooseExportFile(settings);
         }), true);
+}
+
+void MainComponent::chooseStemsFolder(Project::ExportSettings settings)
+{
+    chooser = std::make_shared<juce::FileChooser>("Choose where to put the stems",
+                                                  juce::File::getSpecialLocation(juce::File::userDocumentsDirectory));
+    chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                         [safe = juce::Component::SafePointer<MainComponent>(this), settings](const juce::FileChooser& fc)
+    {
+        const auto parent = fc.getResult();
+        if (safe == nullptr || parent == juce::File())
+            return;
+
+        // A new folder each time, so stems from different exports never mix.
+        const auto folder = parent.getNonexistentChildFile(juce::File::createLegalFileName(safe->project.getName() + " Stems"), {}, false);
+        juce::String error;
+        juce::StringArray skipped;
+        juce::Array<juce::File> written;
+        if (!safe->project.exportStems(folder, settings, error, &skipped, &written))
+        {
+            safe->showError("Export failed", error);
+            if (written.isEmpty())
+                folder.deleteRecursively();
+            return;
+        }
+        if (!skipped.isEmpty())
+            safe->showError("Export Stems",
+                            "Left out (they play through MIDI hardware or have no instrument): " + skipped.joinIntoString(", ")
+                                + ". Record them onto audio tracks to include them.");
+        folder.revealToUser();
+    });
 }
 
 void MainComponent::chooseExportFile(Project::ExportSettings settings)
@@ -1343,6 +1391,8 @@ void MainComponent::runDebugSnapshot(const juce::StringArray& args)
             toggleMixer();
         else if (args[i] == "--panel-height" && i + 1 < args.size())   // after --mixer: the bottom panel, as if dragged
             setPanelHeight(args[++i].getIntValue());
+        else if (args[i] == "--track-height" && i + 1 < args.size())   // the vertical zoom, as if dragged
+            arrange->setTrackHeight(args[++i].getIntValue(), 0.0);
         else if (args[i] == "--midi" && i + 1 < args.size())   // --midi <track>: a MIDI track with notes, piano roll open
         {
             const int t = args[++i].getIntValue();

@@ -451,6 +451,46 @@ public:
                    #endif
                 }
             }
+            beginTest("Stems: one file per unmuted track with clips, the same length, each with only its track");
+            {
+                expect(project.importAudio(wav, 0, 0, error), error);   // Track 1 at the start; Bass (track 4) at 2 s
+                auto stems = dir.getChildFile("Stems");
+                Project::ExportSettings wavSettings;
+                juce::StringArray skipped;
+                juce::Array<juce::File> written;
+                expect(project.exportStems(stems, wavSettings, error, &skipped, &written), error);
+                expectEquals(written.size(), 2);
+                expect(skipped.isEmpty());
+                expect(stems.getChildFile("01 Track 1.wav").existsAsFile() && stems.getChildFile("04 Bass.wav").existsAsFile());
+                const auto read = [&](const juce::File& f)
+                {
+                    juce::AudioBuffer<float> buf;
+                    if (auto reader = std::unique_ptr<juce::AudioFormatReader>(juce::WavAudioFormat().createReaderFor(f.createInputStream().release(), true)))
+                    {
+                        expectEquals((int) reader->numChannels, 2, "stems are stereo");
+                        buf.setSize(2, (int) reader->lengthInSamples);
+                        reader->read(&buf, 0, buf.getNumSamples(), 0, true, true);
+                    }
+                    return buf;
+                };
+                const auto first = read(stems.getChildFile("01 Track 1.wav")), bass = read(stems.getChildFile("04 Bass.wav"));
+                expectEquals(first.getNumSamples(), bass.getNumSamples(), "the stems line up");
+                if (first.getNumSamples() > (int) (2.3 * sr) && bass.getNumSamples() > (int) (2.3 * sr))
+                {
+                    expect(first.getMagnitude(0, (int) (0.1 * sr)) > 0.05f, "Track 1 plays from the start");
+                    expect(bass.getMagnitude(0, (int) (0.5 * sr)) < 0.001f, "the Bass stem has only the Bass");
+                    expect(bass.getMagnitude((int) (2.2 * sr), (int) (0.1 * sr)) > 0.05f, "the Bass is in its stem");
+                }
+
+                beginTest("Muted tracks are left out of the stems, and the mixer is as it was");
+                engine.getTrack(0).mute = true;
+                engine.syncNow();
+                written.clear();
+                expect(project.exportStems(dir.getChildFile("Stems2"), wavSettings, error, &skipped, &written), error);
+                expectEquals(written.size(), 1);
+                expect(engine.getTrack(0).mute.load() && engine.getAudioTrack(0)->isMuted(false), "still muted");
+                expect(!engine.getAudioTrack(3)->isMuted(false), "Bass isn't muted");
+            }
             untitledFolder.deleteRecursively();   // where the import went before Save As
         }
 
@@ -1681,8 +1721,16 @@ public:
             juce::String error;
             auto song = dir.getChildFile("Song");
             beginTest("A fresh session is clean and tempo edits count before recording any clips");
-            juce::MessageManager::getInstance()->runDispatchLoopUntil(120);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(600);
             expect(!project.isDirty());
+            {
+                const int last = kNumTracks - 1;
+                expect(dynamic_cast<DrumSampler*>(engine.getInstrument(last)) != nullptr, "the last track starts with a Drum Sampler");
+                expect(engine.getTrack(last).midi.load() && engine.getTrack(last).name == "Drums");
+                expect(engine.getAudioTrack(last)->state.getProperty("hachiMidi", false), "the track itself is a MIDI track");
+                expect(engine.getInstrument(0) == nullptr && !engine.getTrack(0).midi.load(), "the others are audio tracks");
+                expect(!project.canUndo(), "the Drum Sampler isn't an undo step");
+            }
             engine.bpm = 96;
             engine.syncNow();
             expect(project.isDirty() && project.getArrangement().isEmpty());
@@ -3359,8 +3407,9 @@ public:
             expect(model->getNameForRow(1).contains("Quantize"));
             editor->setText(JUCE_MAC ? "Cmd+E" : "Ctrl+E", false);
             editor->onTextChange();
-            expectEquals(model->getNumRows(), 2);
+            expectEquals(model->getNumRows(), 3, "Export audio, and Export stems with Shift");
             expect(model->getNameForRow(1).contains("Export audio"));
+            expect(model->getNameForRow(2).contains("Export stems"));
         }
     }
 };
@@ -5540,6 +5589,17 @@ public:
             expect(bar.partAt(3.0f) == ZoomScrollBar::Part::leftHandle);
             expect(bar.partAt((float) g.thumbWidth() - 3.0f) == ZoomScrollBar::Part::rightHandle);
             expect(bar.partAt((float) g.thumbWidth() * 0.5f) == ZoomScrollBar::Part::thumb);
+        }
+
+        beginTest("A vertical bar is the same along its height");
+        {
+            ZoomScrollBar bar(true);
+            bar.setSize(ZoomScrollBar::kHeight, 1000);
+            bar.setRange(120.0, 0.0, 30.0);
+            expect(bar.partAt(3.0f) == ZoomScrollBar::Part::leftHandle);
+            expect(bar.partAt(247.0f) == ZoomScrollBar::Part::rightHandle);
+            expect(bar.partAt(125.0f) == ZoomScrollBar::Part::thumb);
+            expect(bar.partAt(600.0f) == ZoomScrollBar::Part::none);
         }
     }
 };

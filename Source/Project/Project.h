@@ -141,6 +141,14 @@ public:
     bool exportMix(const juce::File& file, juce::String& error);
     bool exportMix(const juce::File& file, const ExportSettings&, juce::String& error);
 
+    /** Renders each track that has clips and isn't muted on its own: as it sounds in the mix
+        (instrument, inserts, EQ, fader, pan, automation and the buses it feeds) but without the
+        master. Every stem runs from the start of the song to the end of the mix's tail, so they
+        line up. Writes "<nn> <track name>.<ext>" into the folder, creating it if need be.
+        Tracks that can't be rendered (MIDI hardware only, no instrument) go in `skipped`. */
+    bool exportStems(const juce::File& folder, const ExportSettings&, juce::String& error,
+                     juce::StringArray* skipped = nullptr, juce::Array<juce::File>* written = nullptr);
+
     /** Mixes tracks down to one stereo clip, like bouncing on a tape machine. */
     struct BounceSettings
     {
@@ -175,6 +183,10 @@ public:
     static inline const juce::Identifier artistID { "hachiArtist" };   // on the Edit itself
 
 private:
+    /** Why this export can't go ahead, or an empty string. */
+    juce::String whyCannotExport(const ExportSettings&) const;
+    /** Renders the mix (or with `stem`, just that track) to the file and encodes it. */
+    bool renderExport(const juce::File& file, const ExportSettings&, std::optional<int> stem, juce::String& error);
     bool canPlaceMidiRegion(int track, te::TimeRange, bool allowEmptyAudioTrack) const;
     void setEdit(std::unique_ptr<te::Edit> newEdit, bool fresh);
     void rebuild();
@@ -203,6 +215,7 @@ private:
     juce::File folder;
     bool untitled = true;
     bool dirty = false;
+    std::shared_ptr<bool> alive = std::make_shared<bool>(true);   // for callbacks that may outlive the Project
     bool settingUp = false;   // ignore Edit changes made while attaching a new Edit
     mutable std::map<juce::String, juce::int64> lengthCache;   // file path @ rate -> length in samples
 };

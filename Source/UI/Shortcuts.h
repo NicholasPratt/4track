@@ -14,7 +14,7 @@ namespace Shortcuts
         cmdZoomIn, cmdZoomOut, cmdZoomFit, cmdMixer, cmdShowShortcuts, cmdShowTuner,
         cmdPrevious, cmdNext, cmdPreviousBar, cmdNextBar,
         cmdQuantize, cmdPitchUp, cmdPitchDown, cmdOctaveUp, cmdOctaveDown, cmdCloseEditor, cmdEditSongNote,
-        cmdDrumSequencer, cmdAllNotesOff, cmdJoin, cmdBounce, cmdSetArtist
+        cmdDrumSequencer, cmdAllNotesOff, cmdJoin, cmdBounce, cmdSetArtist, cmdExportStems
     };
 
     struct Binding
@@ -36,6 +36,7 @@ namespace Shortcuts
         { Context::Global, cmdSaveAs, "Save project as", 'S', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier },
         { Context::Global, cmdImport, "Import audio", 'I', juce::ModifierKeys::commandModifier },
         { Context::Global, cmdExport, "Export audio", 'E', juce::ModifierKeys::commandModifier },
+        { Context::Global, cmdExportStems, "Export stems (each track on its own)", 'E', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier },
         { Context::Global, cmdBounce, "Bounce tracks", 'B', juce::ModifierKeys::commandModifier },
         { Context::Global, cmdAudioSettings, "Audio settings", ',', juce::ModifierKeys::commandModifier },
         { Context::Global, cmdUndo, "Undo project edit", 'Z', juce::ModifierKeys::commandModifier },

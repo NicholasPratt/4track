@@ -34,7 +34,7 @@ juce::int64 TrackLanes::snapped(juce::int64 s, const juce::ModifierKeys& mods) c
 
 int TrackLanes::trackHeight(int track) const
 {
-    return kTrackHeight + (engine.areLanesOpen(track) ? kLaneHeight : 0);
+    return rowHeight * (engine.areLanesOpen(track) ? 2 : 1);
 }
 
 int TrackLanes::trackTop(int track) const
@@ -64,7 +64,7 @@ int TrackLanes::laneAtY(int track, float y) const
 {
     if (!engine.areLanesOpen(track))
         return -1;
-    const float inTrack = y + (float) scrollY - (float) trackTop(track) - (float) kTrackHeight;
+    const float inTrack = y + (float) scrollY - (float) trackTop(track) - (float) rowHeight;
     return inTrack < 0.0f ? -1 : engine.getShownLane(track);
 }
 
@@ -73,7 +73,7 @@ juce::Rectangle<float> TrackLanes::clipRect(const Clip& c, int track) const
     const float x0 = view.xFor(c.start);
     const float x1 = view.xFor(c.end());
     const float y = (float) (trackTop(track) - scrollY) + 3.0f;
-    return { x0, y, juce::jmax(1.0f, x1 - x0), (float) kTrackHeight - 6.0f };
+    return { x0, y, juce::jmax(1.0f, x1 - x0), (float) rowHeight - 6.0f };
 }
 
 TrackLanes::Hit TrackLanes::findHit(juce::Point<float> p) const
@@ -1011,8 +1011,8 @@ void TrackLanes::mouseDoubleClick(const juce::MouseEvent& e)
 //==============================================================================
 juce::Rectangle<float> TrackLanes::laneRow(int track) const
 {
-    const float y = (float) (trackTop(track) - scrollY + kTrackHeight);
-    return { 0.0f, y, (float) getWidth(), (float) kLaneHeight };
+    const float y = (float) (trackTop(track) - scrollY + rowHeight);
+    return { 0.0f, y, (float) getWidth(), (float) rowHeight };
 }
 
 juce::Rectangle<float> TrackLanes::laneArea(int track) const

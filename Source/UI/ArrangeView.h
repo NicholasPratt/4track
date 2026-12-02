@@ -29,6 +29,10 @@ public:
 
     void zoom(double factor);
     void zoomToFit();
+    /** Sets the tracks' height (limited to what's allowed) and the vertical scroll position. */
+    void setTrackHeight(int rowHeight, double scrollY);
+    /** Makes the tracks as tall as fits them all in the view. */
+    void fitTracks();
     void setInputs(const std::vector<AudioEngine::Input>& inputs);
     void setMeter(int track, float l, float r) { headers[(size_t) track]->setMeter(l, r); }
 
@@ -58,7 +62,7 @@ private:
     juce::Component headerColumn;
     std::array<std::unique_ptr<TrackHeader>, kNumTracks> headers;
     int laidOutHeight = -1;
-    ZoomScrollBar hScroll;
-    juce::ScrollBar vScroll { true }, lyricScroll { true };
+    ZoomScrollBar hScroll, vScroll { true };
+    juce::ScrollBar lyricScroll { true };
     int selectedTrack = 0;
 };

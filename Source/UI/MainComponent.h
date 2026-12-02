@@ -124,8 +124,10 @@ private:
     juce::PopupMenu::Item songItem(const SongLibrary::Song&, const juce::String& text, bool enabled);
     void importAudio();
     void showBounce();
-    void exportMix();
+    /** Asks for the format, then where to save: one file for the mix, or a folder of stems. */
+    void exportMix(bool stems = false);
     void chooseExportFile(Project::ExportSettings);
+    void chooseStemsFolder(Project::ExportSettings);
     void showAudioSettings();
     void showMidiSettings();
     void projectChanged();

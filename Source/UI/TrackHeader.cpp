@@ -531,11 +531,11 @@ void TrackHeader::paint(juce::Graphics& g)
 void TrackHeader::resized()
 {
     auto all = getLocalBounds();
-    auto lanesArea = all.withTrimmedTop(TrackLanes::kTrackHeight).withTrimmedLeft(4);
+    auto lanesArea = all.withTrimmedTop(rowHeight).withTrimmedLeft(4);
     for (auto& label : laneLabels)
-        label->setBounds(lanesArea.removeFromTop(TrackLanes::kLaneHeight / AudioEngine::kAutomationLanes));
+        label->setBounds(lanesArea.removeFromTop(rowHeight / AudioEngine::kAutomationLanes));
 
-    auto r = all.withHeight(TrackLanes::kTrackHeight).withTrimmedLeft(10).withTrimmedRight(8).withTrimmedTop(5).withTrimmedBottom(4);
+    auto r = all.withHeight(rowHeight).withTrimmedLeft(10).withTrimmedRight(8).withTrimmedTop(5).withTrimmedBottom(4);
 
     auto row1 = r.removeFromTop(22);
     const int bw = 24;
@@ -546,15 +546,15 @@ void TrackHeader::resized()
     }
     name.setBounds(row1.withTrimmedLeft(-4));
 
-    r.removeFromTop(4);
-    input.setBounds(r.removeFromTop(20));
+    // A short track keeps the rows that fit; the mixer has the rest.
+    const auto nextRow = [&r](int height) { r.removeFromTop(4); return r.getHeight() >= height ? r.removeFromTop(height) : juce::Rectangle<int>(); };
+    input.setBounds(nextRow(20));
     instrument.setBounds(input.getBounds());
 
-    r.removeFromTop(4);
-    auto row3 = r.removeFromTop(18);
+    auto row3 = nextRow(18);
     pan.setBounds(row3.removeFromRight(20));
     row3.removeFromRight(4);
     volume.setBounds(row3);
 
-    meter.setBounds(r.withTrimmedTop(2).withHeight(4));
+    meter.setBounds(row3.isEmpty() ? juce::Rectangle<int>() : r.withTrimmedTop(2).withHeight(4));
 }

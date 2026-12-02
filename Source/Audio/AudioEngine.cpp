@@ -380,6 +380,17 @@ void AudioEngine::attachEdit(te::Edit* newEdit, bool freshEdit)
         loopOn = false;
         punchIn = 0;
         punchOut = 0;
+
+        // The last track starts as a drum machine, so the Drums button has something to open.
+        constexpr int drumTrack = kNumTracks - 1;
+        juce::String error;
+        if (setInstrument(drumTrack, DrumSampler::xmlTypeName, error) != nullptr)
+        {
+            auto& drums = tracks[(size_t) drumTrack];
+            drums.name = "Drums";
+            drums.midi = true;   // written to the track by the sync() below
+            drums.monitor = (int) MonitorMode::Auto;
+        }
     }
     inputsDirty = true;
     sync();

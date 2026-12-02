@@ -909,6 +909,14 @@ void Project::newProject()
     folder = makeUntitledFolder();
     untitled = true;
     setEdit(te::createEmptyEdit(engine.getTracktion(), editFile()), true);
+
+    // Tracktion hooks up the drum track's MIDI input a moment later, and records that as an
+    // undo step. A new song has nothing to undo until someone edits it.
+    juce::Timer::callAfterDelay(400, [this, alive = std::weak_ptr<bool>(alive), fresh = edit.get()]
+    {
+        if (!alive.expired() && edit.get() == fresh && !dirty)
+            edit->getUndoManager().clearUndoHistory();
+    });
 }
 
 bool Project::save(juce::String& error)
@@ -1609,36 +1617,29 @@ bool Project::exportMix(const juce::File& file, juce::String& error)
     return exportMix(file, ExportSettings{}, error);
 }
 
-bool Project::exportMix(const juce::File& file, const ExportSettings& settings, juce::String& error)
+juce::String Project::whyCannotExport(const ExportSettings& settings) const
 {
-    error.clear();
     if (engine.getState() == AudioEngine::State::Recording)
-    {
-        error = "Stop recording before exporting audio.";
-        return false;
-    }
-
-    const auto end = arrangement.getEnd();
-    if (end <= 0)
-    {
-        error = "There's nothing to export yet.";
-        return false;
-    }
+        return "Stop recording before exporting audio.";
+    if (arrangement.getEnd() <= 0)
+        return "There's nothing to export yet.";
 
     const bool mp3 = settings.format == ExportSettings::Format::mp3;
     if (mp3 && !Mp3Encoder::isAvailable())
-    {
-        error = "MP3 export requires a build with LAME.";
-        return false;
-    }
+        return "MP3 export requires a build with LAME.";
 
     const auto supported = mp3 ? std::span<const int>(ExportSettings::mp3Bitrates)
                                : std::span<const int>(ExportSettings::wavBitDepths);
     if (std::ranges::find(supported, mp3 ? settings.mp3BitrateKbps : settings.wavBitDepth) == supported.end())
-    {
-        error = "Choose a supported bit depth or bitrate.";
+        return "Choose a supported bit depth or bitrate.";
+    return {};
+}
+
+bool Project::exportMix(const juce::File& file, const ExportSettings& settings, juce::String& error)
+{
+    error = whyCannotExport(settings);
+    if (error.isNotEmpty())
         return false;
-    }
 
     if (!file.hasFileExtension(settings.extension()) || file.isDirectory() || !file.hasWriteAccess())
     {
@@ -1648,6 +1649,64 @@ bool Project::exportMix(const juce::File& file, const ExportSettings& settings, 
 
     engine.stop();
     engine.syncNow();
+    return renderExport(file, settings, std::nullopt, error);
+}
+
+bool Project::exportStems(const juce::File& folder, const ExportSettings& settings, juce::String& error,
+                          juce::StringArray* skipped, juce::Array<juce::File>* written)
+{
+    error = whyCannotExport(settings);
+    if (error.isNotEmpty())
+        return false;
+
+    // The tracks to render, and the ones that can't be.
+    std::vector<int> stems;
+    for (int t = 0; t < kNumTracks; ++t)
+    {
+        const auto& params = engine.getTrack(t);
+        if (arrangement.tracks[(size_t) t].empty() || params.mute.load())
+            continue;
+        BounceSettings single;
+        single.sources = { t };
+        single.destination = t;
+        if (const auto why = whyCannotBounce(single); why.isNotEmpty())
+        {
+            if (skipped != nullptr)
+                skipped->add(params.name);
+            continue;
+        }
+        stems.push_back(t);
+    }
+    if (stems.empty())
+    {
+        error = "There are no unmuted tracks with anything on them to export.";
+        return false;
+    }
+
+    if (!folder.createDirectory() || !folder.hasWriteAccess())
+    {
+        error = "Couldn't write to " + folder.getFullPathName();
+        return false;
+    }
+
+    engine.stop();
+    engine.syncNow();
+    for (const int t : stems)
+    {
+        const auto name = juce::String(t + 1).paddedLeft('0', 2) + " " + engine.getTrack(t).name;
+        const auto file = folder.getChildFile(juce::File::createLegalFileName(name) + "." + settings.extension());
+        if (!renderExport(file, settings, t, error))
+            return false;
+        if (written != nullptr)
+            written->add(file);
+    }
+    return true;
+}
+
+bool Project::renderExport(const juce::File& file, const ExportSettings& settings, std::optional<int> stem, juce::String& error)
+{
+    const bool mp3 = settings.format == ExportSettings::Format::mp3;
+    const auto end = arrangement.getEnd();
 
     const juce::TemporaryFile output(file, juce::TemporaryFile::useHiddenFile);
     const juce::TemporaryFile intermediate(file.withFileExtension("wav"), juce::TemporaryFile::useHiddenFile);
@@ -1659,19 +1718,24 @@ bool Project::exportMix(const juce::File& file, const ExportSettings& settings, 
     render.sampleRateForAudio = mp3 ? 44100.0 : engine.getSampleRate();
     render.blockSizeForAudio = edit->engine.getDeviceManager().getBlockSize();
     render.time = { te::TimePosition(), engine.toTime(end) + te::TimeDuration::fromSeconds(3.0) };
-    render.useMasterPlugins = true;
-    render.canRenderInMono = !mp3;
+    render.useMasterPlugins = !stem.has_value();
+    render.canRenderInMono = !mp3 && !stem.has_value();   // stems all stereo, so they line up in any DAW
 
+    const auto what = stem ? engine.getTrack(*stem).name : juce::String("the mix");
     {
+        const juce::ScopedValueSetter<bool> notAnEdit(settingUp, stem.has_value());
+        std::optional<AudioEngine::BounceScope> scope;
+        if (stem)
+            scope.emplace(engine, std::set<int> { *stem });
         const auto allTracks = te::getAllTracks(*edit);
         render.tracksToDo = te::toBitSet(allTracks);
         te::Track::Array tracks;
         for (auto* track : allTracks)
             tracks.add(track);
         const te::Renderer::ScopedClipSlotDisabler slotDisabler(*edit, tracks);
-        if (te::Renderer::renderToFile("Rendering audio...", render) == juce::File())
+        if (te::Renderer::renderToFile(stem ? "Rendering " + what + "..." : juce::String("Rendering audio..."), render) == juce::File())
         {
-            error = "Couldn't render the mix to " + file.getFullPathName();
+            error = "Couldn't render " + what + " to " + file.getFullPathName();
             return false;
         }
     }
@@ -1687,10 +1751,9 @@ bool Project::exportMix(const juce::File& file, const ExportSettings& settings, 
     });
     if (!saved)
     {
-        error = encoded ? "Couldn't save " + file.getFullPathName() : "Couldn't encode the rendered mix as MP3.";
+        error = encoded ? "Couldn't save " + file.getFullPathName() : "Couldn't encode " + what + " as MP3.";
         return false;
     }
-
     return true;
 }
 

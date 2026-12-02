@@ -44,8 +44,11 @@ class TrackLanes : public juce::Component,
 public:
     TrackLanes(AudioEngine&, Project&, TimelineView&);
 
-    static constexpr int kTrackHeight = 84;   // the clips; an open automation lane adds a row below
-    static constexpr int kLaneHeight = kTrackHeight;   // the automation lane's row
+    static constexpr int kTrackHeight = 84;   // the clips' row at the default zoom; an open automation lane adds a row below
+    static constexpr int kLaneHeight = kTrackHeight;   // the automation lane's row at the default zoom
+    static constexpr int kMinTrackHeight = 56, kMaxTrackHeight = 260;
+    /** The height of each track's clip row, and of an open automation lane: the vertical zoom. */
+    int rowHeight = kTrackHeight;
     int scrollY = 0;
     int getContentHeight() const;
     /** A track's top and height in the content (not scrolled), including an open lane. */
