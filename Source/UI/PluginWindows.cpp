@@ -1,4 +1,5 @@
 #include "PluginWindows.h"
+#include "Appliance.h"
 #include "Busy.h"
 #include "EffectEditor.h"
 #include "SamplerEditors.h"
@@ -400,11 +401,15 @@ namespace
             constrainer.setMinimumOnscreenAmounts(80, 80, 80, 80);
             setConstrainer(&constrainer);
             // Floats above the main window until closed: but only while Hachi Studio is the active app
-            // and no dialog is up, so it never covers other apps or an alert.
+            // and no dialog is up, so it never covers other apps or an alert. Popup menus (drop-down
+            // lists) and call-outs are modal too, but aren't dialogs: dropping the window for one would
+            // let the full-screen main window cover it. In appliance mode there are no other apps, and
+            // Linux's idea of the active app flickers as focus moves between our own windows.
             floating.tick = [this]
             {
-                const bool shouldFloat = juce::Process::isForegroundProcess()
-                                         && juce::Component::getCurrentlyModalComponent() == nullptr;
+                auto* modal = juce::Component::getCurrentlyModalComponent();
+                const bool dialogUp = dynamic_cast<juce::TopLevelWindow*>(modal) != nullptr;
+                const bool shouldFloat = (Appliance::isOn() || juce::Process::isForegroundProcess()) && !dialogUp;
                 if (shouldFloat != isAlwaysOnTop())
                     setAlwaysOnTop(shouldFloat);
             };
