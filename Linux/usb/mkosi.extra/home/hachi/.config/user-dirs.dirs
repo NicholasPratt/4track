@@ -1,0 +1,5 @@
+# Hachi Studio's songs, presets and settings all live on the drive's HACHI partition,
+# mounted at ~/Hachi. JUCE reads its folders from here, XDG_CONFIG_HOME included.
+XDG_DOCUMENTS_DIR="$HOME/Hachi"
+XDG_MUSIC_DIR="$HOME/Hachi"
+XDG_CONFIG_HOME="$HOME/Hachi/.settings"

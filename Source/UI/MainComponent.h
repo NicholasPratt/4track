@@ -49,7 +49,7 @@ public:
     void mouseDown(const juce::MouseEvent&) override;
     void parentHierarchyChanged() override;
 
-    /** Asks to save unsaved changes, then calls `quit` unless the user cancels. */
+    /** Asks to save unsaved changes (in appliance mode, to shut down), then calls `quit` unless the user cancels. */
     void requestQuit(std::function<void()> quit);
 
    #if JUCE_DEBUG

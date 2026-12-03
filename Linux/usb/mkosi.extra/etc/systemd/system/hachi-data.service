@@ -1,0 +1,12 @@
+[Unit]
+Description=Hachi Studio songs partition
+After=systemd-udevd.service local-fs.target
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/hachi-studio/setup-data
+
+[Install]
+WantedBy=multi-user.target

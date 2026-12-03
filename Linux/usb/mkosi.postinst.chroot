@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs inside the image once its packages and files are in place.
+set -eu
+
+# The user Hachi Studio runs as: no password, and it can only log in on the first screen
+# through the automatic login. systemd-journal: so the session can save the boot's log.
+useradd --uid 1000 --user-group --groups audio,video,input,render,systemd-journal --shell /bin/sh --no-create-home hachi
+passwd --lock hachi
+chown -R hachi:hachi /home/hachi
+
+systemctl enable hachi-data.service hachi-power-off.path
+
+# Nothing on the drive to keep up to date or serve.
+systemctl mask apt-daily.timer apt-daily-upgrade.timer man-db.timer e2scrub_all.timer fstrim.timer 2>/dev/null || true

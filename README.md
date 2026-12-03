@@ -100,6 +100,52 @@ cmake --build build-release --target HachiStudioTests
 HACHI_BENCH=1 ./build-release/HachiStudioTests_artefacts/Release/HachiStudioTests
 ```
 
+### Linux, and the USB drive
+
+The Linux build runs in Docker (Debian 13). It builds the app and runs the tests:
+
+```bash
+docker build -t hachi-linux Linux
+docker run --rm -v "$PWD":/src -w /src hachi-linux Linux/build.sh
+```
+
+The USB drive is a bootable Debian 13 system that starts straight into Hachi Studio, full screen,
+on an ordinary Intel or AMD PC. It works with Secure Boot left on, and on older PCs that boot the
+BIOS way. To build it:
+
+```bash
+Linux/usb/build.sh            # makes build-usb/hachi-studio-usb.img (about 1 GB)
+TEST=1 SKIP_APP=1 Linux/usb/build.sh   # rebuild the image only, then test-boot it in QEMU
+```
+
+Write the image to a USB drive of 8 GB or more with balenaEtcher. On the drive's first boot, the
+space after the system becomes an exFAT partition labelled HACHI. It holds the songs, presets and
+settings, and a Mac or PC can open it. The system itself is read-only, so pulling the plug can't
+damage it. Recordings in progress still need **File > Shut Down...** to be safe. The recipe is in
+`Linux/usb/`: `mkosi.conf` lists the packages, and `mkosi.extra/` holds the session, the
+first-boot partitioning and the power-off. Each boot saves its logs (the system log, the display
+server's log and the sound cards found) to the drive's Logs folder, so a PC's problems can be read
+on another computer.
+
+#### System requirements for the USB drive
+
+These are estimates: so far the drive has run in QEMU and on one HP desktop (Intel 12th/13th gen
+with an NVIDIA card).
+
+| | Minimum | Recommended |
+|---|---|---|
+| Processor | Any 64-bit Intel or AMD (the app uses only the baseline x86-64 instruction set) | Dual-core from about 2012 on for a few tracks with effects; quad-core for larger songs |
+| Memory | 2 GB | 4 GB or more |
+| Screen | 1024×600 (the layout is designed for about 1270×640 and up) | 1366×768 to 1920×1080; 4K works, but the interface is small and costs more CPU to draw |
+| USB drive | 4 GB (1.1 GB system; the songs partition needs at least 1 GB more) | A name-brand USB 3 drive of 16 GB or more; a mono track takes about 8–10 MB a minute at 48 kHz/24-bit |
+| Audio | Onboard sound | A class-compliant USB interface (no driver needed on Linux) |
+| Boot | UEFI (Secure Boot on or off) or BIOS, from USB | |
+
+Not supported: Apple Silicon Macs and other ARM machines (the image is Intel/AMD only), 32-bit-only
+PCs, and Audio Unit plugins. Intel Macs with a T2 chip (2018 on) boot only once Startup Security
+allows external boot, and their built-in keyboard, trackpad and speakers may not work. Interfaces
+that need a vendor driver won't be found.
+
 ## Source layout
 
 ```

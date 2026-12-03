@@ -1,0 +1,58 @@
+#!/bin/sh
+# Mounts the drive's songs partition at /home/hachi/Hachi, where Hachi Studio keeps songs,
+# presets and settings. On the drive's first boot the partition doesn't exist yet: it is made
+# from the space after the system, as exFAT labelled HACHI, so a Mac or PC can read it too.
+#
+# Only ever touches the drive this system booted from: the one holding the root partition
+# named on the kernel command line.
+set -u
+
+MOUNTPOINT=/home/hachi/Hachi
+LABEL=HACHI
+BASIC_DATA=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7   # Windows/macOS "basic data" partition type
+
+say() { echo "hachi-data: $*"; }
+
+root_partuuid=$(sed -n 's/.*root=PARTUUID=\([0-9a-fA-F-]*\).*/\1/p' /proc/cmdline)
+root_part=$(blkid -t PARTUUID="$root_partuuid" -o device 2>/dev/null | head -n 1)
+if [ -z "$root_partuuid" ] || [ -z "$root_part" ]; then
+    say "can't find the drive this system booted from; songs won't be kept"
+    exit 0
+fi
+disk=/dev/$(lsblk -no PKNAME "$root_part" | head -n 1)
+
+find_data() {
+    lsblk -lnpo PATH,LABEL,FSTYPE "$disk" | awk -v l="$LABEL" '$2 == l && $3 == "exfat" { print $1; exit }'
+}
+
+data=$(find_data)
+if [ -z "$data" ]; then
+    # Free space after the last partition, in sectors (the image is smaller than the drive).
+    sfdisk --relocate gpt-bak-std "$disk" >/dev/null 2>&1   # GPT's backup copy to the drive's real end
+    free=$(sfdisk --list-free "$disk" 2>/dev/null | awk '/^ *[0-9]+ +[0-9]+ +[0-9]+/ { s = $3 } END { print s + 0 }')
+    if [ "$free" -lt 2097152 ]; then   # under 1 GiB
+        say "no room on $disk for a songs partition; songs won't be kept"
+        exit 0
+    fi
+    say "first boot: making the songs partition on $disk"
+    echo "type=$BASIC_DATA, name=$LABEL" | sfdisk --append --no-reread --force "$disk" || exit 0
+    partx -u "$disk" 2>/dev/null || partx -a "$disk"
+    udevadm settle
+    new=$(lsblk -lnpo PATH,PARTLABEL "$disk" | awk -v l="$LABEL" '$2 == l { print $1 }' | tail -n 1)
+    if [ -z "$new" ] || ! mkfs.exfat -L "$LABEL" "$new"; then
+        say "couldn't make the songs partition; songs won't be kept"
+        exit 0
+    fi
+    udevadm settle
+    data=$(find_data)
+else
+    # Repair what a pulled plug may have left half-written.
+    fsck.exfat -p "$data" || say "fsck.exfat reported problems on $data"
+fi
+
+mkdir -p "$MOUNTPOINT"
+if mount -t exfat -o uid=hachi,gid=hachi,umask=022,noatime "$data" "$MOUNTPOINT"; then
+    say "songs are on $data"
+else
+    say "couldn't mount $data; songs won't be kept"
+fi

@@ -1,0 +1,6 @@
+# Hachi Studio's "Shut Down" ends the session, which leaves this file behind.
+[Path]
+PathExists=/run/hachi/power-off
+
+[Install]
+WantedBy=multi-user.target

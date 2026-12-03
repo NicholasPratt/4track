@@ -1,6 +1,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "UI/MainComponent.h"
 #include "UI/StartupSplash.h"
+#include "UI/Appliance.h"
 #include "Project/LegacyNames.h"
 
 class HachiStudioApplication : public juce::JUCEApplication
@@ -137,6 +138,11 @@ public:
             setResizeLimits(1270, 640, 10000, 10000);
             centreWithSize(getWidth(), getHeight());
             setVisible(true);
+            if (Appliance::isOn())
+            {
+                setResizeLimits(1024, 600, 10000, 10000);   // small laptop screens
+                juce::Desktop::getInstance().setKioskModeComponent(this, false);
+            }
         }
 
         void closeButtonPressed() override

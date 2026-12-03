@@ -3,6 +3,7 @@
 #include "SongDialog.h"
 #include "../Audio/AutomationLanes.h"
 #include "Busy.h"
+#include "Appliance.h"
 #include "AudioSettingsDialog.h"
 #include "MidiSettingsDialog.h"
 #include "ShortcutHelp.h"
@@ -679,6 +680,7 @@ void MainComponent::perform(int command, Context context)
         case cmdImport:   if (stopped) importAudio(); break;
         case cmdExport:   exportMix(); break;
         case cmdExportStems: exportMix(true); break;
+        case cmdQuit: juce::JUCEApplication::getInstance()->systemRequestedQuit(); break;
         case cmdBounce:   if (stopped) showBounce(); break;
         case cmdAudioSettings: showAudioSettings(); break;
         case cmdMidiSettings: showMidiSettings(); break;
@@ -809,6 +811,11 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&)
             m.addItem(item(cmdAudioSettings, "Audio Settings..."));
             m.addItem(item(cmdMidiSettings, "MIDI Settings..."));
             m.addItem(item(cmdPlugins, "Plugins..."));
+            if (!Shortcuts::isMac)   // the Mac's Quit is in its application menu
+            {
+                m.addSeparator();
+                m.addItem(item(cmdQuit, Appliance::isOn() ? "Shut Down..." : "Quit"));
+            }
             break;
         case 1:
         {
@@ -933,6 +940,19 @@ void MainComponent::requestQuit(std::function<void()> quit)
         return;
     if (engine.getState() != AudioEngine::State::Stopped)
         engine.stop();
+    if (Appliance::isOn() && !project.isDirty())
+    {
+        // Quitting turns the computer off, so ask even when there's nothing to save.
+        auto options = juce::MessageBoxOptions()
+                           .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                           .withTitle("Shut down?")
+                           .withMessage("Your songs are saved on the drive. Unplug it once the screen goes dark.")
+                           .withButton("Shut Down", 1)
+                           .withButton("Cancel", 0)
+                           .withAssociatedComponent(this);
+        juce::AlertWindow::showAsync(options, [quit](int result) { if (result == 1) quit(); });
+        return;
+    }
     confirmDiscard(std::move(quit));
 }
 

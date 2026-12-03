@@ -1,0 +1,6 @@
+[Unit]
+Description=Power off after Hachi Studio's Shut Down
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl poweroff

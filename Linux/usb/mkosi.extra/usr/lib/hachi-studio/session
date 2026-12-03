@@ -1,0 +1,32 @@
+#!/bin/sh
+# The X session: a window manager for plugin and effect windows, then Hachi Studio full screen.
+# Quitting Hachi Studio (its "Shut Down...") powers off; if it crashes, it starts again.
+
+openbox --config-file /usr/lib/hachi-studio/openbox.xml &
+
+# The folders must exist for ~/.config/user-dirs.dirs to point at them.
+mkdir -p "$HOME/Hachi/.settings"
+
+# Logs from this boot, kept on the HACHI partition, so a PC's problems can be read on another
+# computer: the Logs folder on the drive.
+save_logs() {
+    logs=$HOME/Hachi/Logs
+    mkdir -p "$logs"
+    journalctl -b --no-pager > "$logs/boot.log" 2>&1
+    cp /run/hachi/session.log "$logs/session.log" 2>/dev/null
+    cp "$HOME/.local/share/xorg/Xorg.0.log" "$logs/Xorg.log" 2>/dev/null
+    cat /proc/asound/cards > "$logs/sound-cards.txt" 2>/dev/null
+    sync
+}
+(sleep 20; save_logs) &
+
+while :; do
+    /opt/hachi-studio/hachi-studio --appliance
+    status=$?
+    echo "Hachi Studio exited with status $status"
+    [ "$status" -eq 0 ] && break
+    sleep 1
+done
+
+save_logs
+touch /run/hachi/power-off   # hachi-power-off.path takes it from here
