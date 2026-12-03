@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Project/Project.h"
+#include "../Model/DrumPresets.h"
 
 class DrumSampler;
 
@@ -41,6 +42,11 @@ private:
     void editStep(int pad, int step, std::function<DrumPattern::Step(DrumPattern::Step)>);
     void commitSwing();
     void showStepMenu(int pad, int step);
+    void showStylesMenu();
+    /** Loads one part of a style into the selected slot, or all five into slots 1 to 5,
+        first offering to change the time signature if the style's differs. */
+    void loadStyle(const DrumPresets::Style&, std::optional<DrumPresets::Part>);
+    void applyStyle(const DrumPresets::Style&, std::optional<DrumPresets::Part>);
 
     AudioEngine& engine;
     Project& project;
@@ -55,5 +61,5 @@ private:
     juce::Slider swing;
     bool draggingSwing = false;   // heard in the preview, but not kept until the mouse is let go
     juce::ComboBox pages, division;
-    juce::TextButton clear { "Clear" }, preview { "Preview" };
+    juce::TextButton clear { "Clear" }, preview { "Preview" }, styles { "Styles" };
 };

@@ -7,6 +7,7 @@
 #include "../Source/UI/LyricEditorWindow.h"
 #include "../Source/UI/Ruler.h"
 #include "../Source/UI/DrumSequencer.h"
+#include "../Source/Model/DrumPresets.h"
 #include "../Source/UI/DrumClipEditor.h"
 #include "../Source/Project/LegacyNames.h"
 #include "../Source/UI/SamplerEditors.h"
@@ -2027,6 +2028,65 @@ public:
             expectEquals((int) project.getArrangement().tracks[0].size(), 2);
             expect(project.placeChord(1, following, "unsupported", true) == nullptr);
             expect(!engine.getTrack(1).midi.load());
+        }
+
+        beginTest("Drum styles: every part is valid, whole bars, and a style loads into slots 1-5 as one undo step");
+        {
+            const auto problems = DrumPresets::problems();
+            for (const auto& problem : problems)
+                logMessage(problem);
+            expect(problems.empty(), "the written styles parse cleanly");
+            const auto& styles = DrumPresets::all();
+            expect(styles.size() > 100, "a keyboard-sized library");
+            const auto categories = DrumPresets::categories();
+            expect(std::find(categories.begin(), categories.end(), "Trap & Drill") != categories.end());
+            for (const auto& style : styles)
+                for (const auto& part : style.parts)
+                {
+                    const int barSteps = part.stepsPerBar * style.beatsPerBar / 4;
+                    expect(part.steps % barSteps == 0, style.name + " is whole " + style.meter + " bars");
+                }
+
+            const auto find = [&styles](const std::string& name) -> const DrumPresets::Style&
+            {
+                return *std::find_if(styles.begin(), styles.end(), [&name](const auto& s) { return s.name == name; });
+            };
+            const auto& waltz = find("Country Waltz");
+            expectEquals(waltz.beatsPerBar, 3);
+            expectEquals(waltz.parts[DrumPresets::Ending].steps, 36, "two 3/4 bars of groove and fill, then the last hit");
+            expect(waltz.parts[DrumPresets::Ending].hasHit(9, 24), "the crash lands on the last bar's downbeat");
+            expectEquals(find("12/8 Slow Blues").beatsPerBar, 6);
+            expectEquals(find("Jersey Club").beatsPerBar, 4);
+
+            const auto& rock = find("Rock 8 Beat");
+            const auto& variation = rock.parts[DrumPresets::MainB];
+            expectEquals(variation.steps, 32, "Main B is two bars");
+            expect(variation.hasHit(10, 2) && !variation.hasHit(2, 2), "the rock variation moves to the ride");
+            const auto& intro = rock.parts[DrumPresets::Intro];
+            expect(!intro.hasHit(1, 4), "the intro holds back the backbeat");
+            expect(intro.hasHit(6, 30), "and ends in a tom fill");
+            const auto& trapFill = find("Trap").parts[DrumPresets::Fill];
+            expect(trapFill.getStep(1, 31).hits() == 8, "a trap fill ends in a swelling snare roll");
+
+            AudioEngine engine;
+            Project project(engine);
+            project.setDrumPattern(6, rock.parts[DrumPresets::MainA]);
+            std::vector<std::pair<int, DrumPattern>> parts;
+            for (int i = 0; i < DrumPresets::kParts; ++i)
+                parts.emplace_back(i, rock.parts[(size_t) i]);
+            project.setDrumPatterns(parts, "Load style");
+            for (int i = 0; i < DrumPresets::kParts; ++i)
+                expect(project.getDrumPattern(i) == rock.parts[(size_t) i]);
+            project.getEdit().getUndoManager().undo();
+            for (int i = 0; i < DrumPresets::kParts; ++i)
+                expect(!project.getDrumPattern(i).hasHits(), "one undo takes the whole style back out");
+            expect(project.getDrumPattern(6).hasHits(), "leaving other slots alone");
+
+            project.setBeatsPerBar(3);
+            expectEquals(engine.beatsPerBar.load(), 3);
+            expect(project.isDirty());
+            project.setBeatsPerBar(12);
+            expectEquals(engine.beatsPerBar.load(), 7, "time signatures stop at 7/4");
         }
 
         beginTest("Drum patterns of 16 to 64 steps edit in pages, save, and place independent MIDI clips");

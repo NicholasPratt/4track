@@ -118,6 +118,11 @@ DrumSequencer::DrumSequencer(AudioEngine& e, Project& p, DrumSampler& drums)
     addAndMakeVisible(swing);
     addAndMakeVisible(clear);
     addAndMakeVisible(preview);
+    styles.setComponentID("pattern-styles");
+    styles.setTooltip("Ready-made drum styles by genre: load one part into this slot, or a whole style's intro, "
+                      "main A and B, fill and ending into slots 1 to 5.");
+    styles.onClick = [this] { showStylesMenu(); };
+    addAndMakeVisible(styles);
     preview.setTooltip("Loop the selected pattern through this kit at the project tempo.");
     preview.onClick = [this]
     {
@@ -172,6 +177,7 @@ void DrumSequencer::refresh()
     swing.setValue(pattern.swing, juce::dontSendNotification);
     swing.setEnabled(editing);
     length.setEnabled(editing);
+    styles.setEnabled(editing);
     clear.setEnabled(editing && std::any_of(pattern.rows.begin(), pattern.rows.end(), [](const auto& row) { return row.any(); }));
     preview.setEnabled(previewing || (pattern.hasHits() && engine.getState() == AudioEngine::State::Stopped));
     for (int i = 0; i < DrumPattern::kSlots; ++i)
@@ -244,7 +250,7 @@ void DrumSequencer::paint(juce::Graphics& g)
 
     g.setFont(Theme::font(12.0f));
     g.setColour(Theme::textDim);
-    const int hintLeft = clear.getRight() + 16;
+    const int hintLeft = styles.getRight() + 16;
     const int hintWidth = juce::jmax(0, getWidth() - margin - hintLeft);
     const auto hint = playingStep >= 0 ? "Playing step " + juce::String(playingStep + 1)
                                       : juce::String("Right-click a step: rolls");
@@ -361,6 +367,90 @@ void DrumSequencer::showStepMenu(int pad, int step)
     menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
 }
 
+void DrumSequencer::showStylesMenu()
+{
+    using namespace DrumPresets;
+    const auto slotName = juce::String(selectedSlot + 1);
+    const SafePointer<DrumSequencer> safe(this);   // the window may close while the menu is open
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Load into slot " + slotName + ", or a whole style into slots 1-5");
+    for (const auto& category : categories())
+    {
+        juce::PopupMenu genre;
+        for (const auto& style : all())
+        {
+            if (style.category != category)
+                continue;
+            juce::PopupMenu parts;
+            const auto* chosen = &style;   // all() lives for the whole run
+            parts.addItem("All Parts into Slots 1-5", [safe, chosen] { if (safe != nullptr) safe->loadStyle(*chosen, std::nullopt); });
+            parts.addSeparator();
+            for (int part = 0; part < kParts; ++part)
+                parts.addItem(juce::String(kPartNames[(size_t) part]) + " into Slot " + slotName,
+                              [safe, chosen, part] { if (safe != nullptr) safe->loadStyle(*chosen, static_cast<Part>(part)); });
+            auto name = juce::String(style.name);
+            if (style.meter != "4/4" && !name.contains(style.meter))
+                name << "  (" << style.meter << ")";
+            genre.addSubMenu(name, parts);
+        }
+        menu.addSubMenu(category, genre);
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&styles));
+}
+
+void DrumSequencer::loadStyle(const DrumPresets::Style& style, std::optional<DrumPresets::Part> part)
+{
+    const int current = engine.beatsPerBar.load();
+    if (style.beatsPerBar == current || engine.getState() != AudioEngine::State::Stopped)
+    {
+        applyStyle(style, part);
+        return;
+    }
+
+    const auto wanted = juce::String(style.beatsPerBar) + "/4";
+    const auto now = juce::String(current) + "/4";
+    auto message = "\"" + juce::String(style.name) + "\" is in " + juce::String(style.meter);
+    if (style.meter != wanted)
+        message << ", which plays in " << wanted << " bars here";
+    message << ". The project is in " << now << ": change it to " << wanted << "?";
+    auto options = juce::MessageBoxOptions()
+                       .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                       .withTitle("Change the time signature to " + wanted + "?")
+                       .withMessage(message)
+                       .withButton("Change to " + wanted, 1)
+                       .withButton("Keep " + now, 2)
+                       .withButton("Cancel", 0)
+                       .withAssociatedComponent(this);
+    const auto* chosen = &style;
+    juce::AlertWindow::showAsync(options, [safe = SafePointer<DrumSequencer>(this), chosen, part](int result)
+    {
+        if (safe == nullptr || result == 0)
+            return;
+        if (result == 1)
+            safe->project.setBeatsPerBar(chosen->beatsPerBar);
+        safe->applyStyle(*chosen, part);
+    });
+}
+
+void DrumSequencer::applyStyle(const DrumPresets::Style& style, std::optional<DrumPresets::Part> part)
+{
+    if (part)
+    {
+        project.setDrumPatterns({ { selectedSlot, style.parts[(size_t) *part] } },
+                                "Load " + juce::String(style.name) + " " + DrumPresets::kPartNames[(size_t) *part]);
+    }
+    else
+    {
+        std::vector<std::pair<int, DrumPattern>> slotsToSet;
+        for (int i = 0; i < DrumPresets::kParts; ++i)
+            slotsToSet.emplace_back(i, style.parts[(size_t) i]);
+        project.setDrumPatterns(slotsToSet, "Load " + juce::String(style.name) + " Style");
+        selectedSlot = DrumPresets::MainA;   // ready to preview the main groove
+        page = 0;
+    }
+    refresh();
+}
+
 void DrumSequencer::addStepItems(juce::PopupMenu& menu, DrumPattern::Step current, std::function<void(StepEdit)> edit)
 {
     using Step = DrumPattern::Step;
@@ -402,6 +492,8 @@ void DrumSequencer::resized()
     preview.setBounds(toolbar.removeFromLeft(74));
     toolbar.removeFromLeft(8);
     clear.setBounds(toolbar.removeFromLeft(58));
+    toolbar.removeFromLeft(8);
+    styles.setBounds(toolbar.removeFromLeft(64));
 }
 
 void DrumSequencer::mouseDown(const juce::MouseEvent& e)

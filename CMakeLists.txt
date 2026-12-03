@@ -162,6 +162,7 @@ target_sources(HachiStudioTests PRIVATE
     Source/Audio/Mp3Encoder.cpp
     Source/Project/Project.cpp
     Source/Project/DrumClip.cpp
+    Source/Model/DrumPresets.cpp
     Source/Project/LegacyNames.cpp
     Source/Project/SongLibrary.cpp
     Source/UI/DrumClipEditor.cpp

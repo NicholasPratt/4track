@@ -63,6 +63,10 @@ public:
 
     DrumPattern getDrumPattern(int slot) const;
     void setDrumPattern(int slot, DrumPattern);
+    /** Sets the time signature to beats/4 (2 to 7), as the tempo popup does. Only while stopped. */
+    void setBeatsPerBar(int beats);
+    /** Several slots at once, as one undo step. */
+    void setDrumPatterns(const std::vector<std::pair<int, DrumPattern>>&, const juce::String& undoName);
     std::optional<te::TimeRange> drumPatternDropRange(int track, int slot, te::BeatPosition start) const;
     te::MidiClip* placeDrumPattern(int track, int slot, te::BeatPosition start);
     static juce::String drumPatternName(int slot) { return "Drum Pattern " + juce::String(slot + 1); }
@@ -183,6 +187,7 @@ public:
     static inline const juce::Identifier artistID { "hachiArtist" };   // on the Edit itself
 
 private:
+    void writeDrumPattern(int slot, DrumPattern);   // inside an undo transaction
     /** Why this export can't go ahead, or an empty string. */
     juce::String whyCannotExport(const ExportSettings&) const;
     /** Renders the mix (or with `stem`, just that track) to the file and encodes it. */

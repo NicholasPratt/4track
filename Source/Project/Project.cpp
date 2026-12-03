@@ -440,7 +440,34 @@ DrumPattern Project::getDrumPattern(int slot) const
 
 void Project::setDrumPattern(int slot, DrumPattern pattern)
 {
-    if (!juce::isPositiveAndBelow(slot, DrumPattern::kSlots) || engine.getState() == AudioEngine::State::Recording)
+    setDrumPatterns({ { slot, std::move(pattern) } }, "Edit " + drumPatternName(slot));
+}
+
+void Project::setBeatsPerBar(int beats)
+{
+    beats = juce::jlimit(2, 7, beats);
+    if (engine.getState() != AudioEngine::State::Stopped || beats == engine.beatsPerBar.load())
+        return;
+    engine.beatsPerBar = beats;
+    markDirty();
+    if (onChanged)
+        onChanged();
+}
+
+void Project::setDrumPatterns(const std::vector<std::pair<int, DrumPattern>>& patterns, const juce::String& undoName)
+{
+    if (engine.getState() == AudioEngine::State::Recording)
+        return;
+    auto& undo = edit->getUndoManager();
+    undo.beginNewTransaction(undoName);
+    for (const auto& [slot, pattern] : patterns)
+        writeDrumPattern(slot, pattern);
+    undo.beginNewTransaction();
+}
+
+void Project::writeDrumPattern(int slot, DrumPattern pattern)
+{
+    if (!juce::isPositiveAndBelow(slot, DrumPattern::kSlots))
         return;
 
     pattern.steps = juce::jlimit(DrumPattern::kMinSteps, DrumPattern::kMaxSteps, pattern.steps);
@@ -452,7 +479,6 @@ void Project::setDrumPattern(int slot, DrumPattern pattern)
         return;
 
     auto& undo = edit->getUndoManager();
-    undo.beginNewTransaction("Edit " + drumPatternName(slot));
     auto root = edit->state.getOrCreateChildWithName(drumPatternsID, &undo);
     auto entry = root.getChildWithProperty(drumSlotID, slot);
     if (!entry.isValid())
@@ -485,7 +511,6 @@ void Project::setDrumPattern(int slot, DrumPattern pattern)
         else
             entry.setProperty(drumDetailID(pad), detail, &undo);
     }
-    undo.beginNewTransaction();
 }
 
 std::optional<te::TimeRange> Project::drumPatternDropRange(int track, int slot, te::BeatPosition start) const
