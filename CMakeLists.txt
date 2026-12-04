@@ -98,6 +98,8 @@ function(configure_hachi_target target)
         target_compile_options(${target} PRIVATE -fno-aligned-allocation)
     elseif(UNIX)
         target_link_libraries(${target} PRIVATE atomic)   # Tracktion's wider atomics live in libatomic on Linux
+    elseif(MSVC)
+        target_compile_definitions(${target} PRIVATE _USE_MATH_DEFINES)   # M_PI, used by the KR-106 sources
     endif()
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_compile_options(${target} PRIVATE -Wno-c2y-extensions)   # noise from Tracktion headers on clang 22
