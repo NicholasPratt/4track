@@ -139,6 +139,7 @@ target_sources(HachiStudioTests PRIVATE
     Tests/TestMain.cpp
     Source/Model/Arrangement.cpp
     Source/Audio/AudioEngine.cpp
+    Source/Audio/LinuxAudioDevices.cpp
     Source/Audio/Effects.cpp
     Source/Audio/EffectTypes.cpp
     Source/Audio/Presets.cpp

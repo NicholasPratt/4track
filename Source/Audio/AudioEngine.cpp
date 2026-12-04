@@ -4,6 +4,8 @@
 #include "Effects.h"
 #include "Dynamics.h"
 #include "DrumSampler.h"
+#include "LinuxAudioDevices.h"
+#include "../UI/Appliance.h"
 
 // The direct output sits after both sends. Fading this path leaves the sends and meters intact.
 class MainOutputGate final : public te::Plugin
@@ -124,12 +126,25 @@ namespace
         return dynamic_cast<PluginType*>(plugin.get());
     }
 
+    /** The USB drive (Linux, appliance mode) lists each sound card once, not every ALSA alias. */
+    bool useSimpleAlsaList()
+    {
+       #if JUCE_LINUX
+        return Appliance::isOn();
+       #else
+        return false;
+       #endif
+    }
+
     struct EngineBehaviour : te::EngineBehaviour
     {
         // A plugin that crashes while being scanned takes down a helper process, not Hachi Studio.
         bool canScanPluginsOutOfProcess() override { return true; }
         // A muted track that keys a compressor or gate keeps running, but mustn't be heard through the buses.
         bool shouldProcessAuxSendWhenTrackIsMuted(te::AuxSendPlugin&) override { return false; }
+        // On the USB drive the audio device list is swapped for a shorter one before the
+        // device is opened (see AudioEngine's constructor).
+        bool autoInitialiseDeviceManager() override { return !useSimpleAlsaList(); }
     };
 }
 
@@ -160,6 +175,13 @@ AudioEngine::AudioEngine(std::unique_ptr<te::UIBehaviour> ui)
     // performance cores at full speed, not on efficiency cores, where a song with many
     // plugins misses deadlines and crackles. Set before any Edit plays.
     te::EditPlaybackContext::enableAudioWorkgroup(true);
+    if (useSimpleAlsaList())
+    {
+        LinuxAudioDevices::useSimpleAlsaList(getDeviceManager());
+        engine.getDeviceManager().initialise(engine.getEngineBehaviour().shouldOpenAudioInputByDefault()
+                                                 ? te::DeviceManager::defaultNumChannelsToOpen : 0,
+                                             te::DeviceManager::defaultNumChannelsToOpen);
+    }
     engine.getPluginManager().createBuiltInType<MidiOutPlugin>();   // before any Edit is loaded
     engine.getPluginManager().createBuiltInType<MainOutputGate>();
     EffectPlugin::registerTypes(engine.getPluginManager());
